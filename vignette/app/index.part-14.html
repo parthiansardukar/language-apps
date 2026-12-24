@@ -1,0 +1,245 @@
+    col[i * 3] = R[j]; col[i * 3 + 1] = G[j]; col[i * 3 + 2] = B[j]; foot[i] = Math.abs(cur[(y + y0) * M + x + x0] - pre[(y + y0) * M + x + x0]) > 8 ? 1 : 0; }
+  const cost = new Float32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, r = x < w - 1 ? i + 1 : i, d = y < h - 1 ? i + w : i;
+    const g = Math.max(Math.hypot(col[r * 3] - col[i * 3], col[r * 3 + 1] - col[i * 3 + 1], col[r * 3 + 2] - col[i * 3 + 2]), Math.hypot(col[d * 3] - col[i * 3], col[d * 3 + 1] - col[i * 3 + 1], col[d * 3 + 2] - col[i * 3 + 2]));
+    cost[i] = 0.004 + g * 1.2 + g * g * 60; }
+  const seeds = []; for (const [u, v] of (path || [])) { const x = Math.round(u * M) - x0, y = Math.round(v * M) - y0; if (x >= 0 && y >= 0 && x < w && y < h && foot[y * w + x]) seeds.push(y * w + x); }
+  if (!seeds.length) for (let i = 0; i < n; i += 7) if (foot[i]) seeds.push(i);
+  const block = new Uint8Array(n); for (let i = 0; i < n; i++) block[i] = foot[i] ? 0 : 1;
+  const D = geodesic(cost, w, h, seeds, block), T = 0.5, out = new Uint8Array(cur);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!foot[i]) continue; const k = clamp((T * 1.4 - D[i]) / (T * 0.8), 0, 1), j = (y + y0) * M + x + x0; out[j] = Math.round(pre[j] + (cur[j] - pre[j]) * k); }
+  // and a light guided pass along what is left, so the new edge is smooth
+  const ref = refineRaster(S.cur, out, { band: 0.8 });
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const j = (y + y0) * M + x + x0; if (foot[y * w + x]) out[j] = ref[j]; }
+  m.raster = out; m.base = out; m.edgeShift = 0; m.edgeFeather = 0; uploaded = []; invalidate(1);
+  __last.snap = { changed: any, box: [w, h], seeds: seeds.length };
+}
+// ---- overlay modes ----------------------------------------------------------------------------------------------
+const OV_MODES = [['red', 'Red'], ['bw', 'Mask'], ['edge', 'Edge']];
+function showMasksPanel() { if (appEl.dataset.mode !== 'pro') return; if (isPhone()) { if (mtab !== 'masks') setMobileTab('masks'); } else if (rtab !== 'masks') setRightTab('masks'); }
+function setOvMode(v) { S.ovMode = v; store.set('ovMode', v); S.overlay = true; showMasksPanel(); syncAll(); invalidate(1); schedule(); }
+// the editor rows for raster masks: refine, feather, shift; the overlay modes for every mask
+function buildMaskEdge(ed) {
+  const wrap = el('div', 'medge'); wrap.id = 'mask-edge';
+  const r1 = el('div', 'row'); r1.style.cssText = 'margin:6px 0 4px;flex-wrap:wrap;gap:6px';
+  const rf = el('button', 'chip'); rf.type = 'button'; rf.id = 'mask-refine'; rf.append(icon('wand'), el('span', null, 'Refine edge')); rf.title = 'Snap the edge to the picture, using the full-resolution colours'; rf.onclick = refineSel;
+  const sn = el('button', 'chip'); sn.type = 'button'; sn.id = 'mask-snap'; sn.append(icon('snap'), el('span', null, 'Snap strokes')); sn.title = 'Brush strokes snap to edges when you lift'; sn.onclick = () => { S.brush.snap = !S.brush.snap; store.set('brushSnap', S.brush.snap); syncAll(); };
+  syncers.push(() => sn.classList.toggle('on', !!S.brush.snap));
+  r1.append(rf, sn); wrap.appendChild(r1);
+  const es = (k, label, min, max) => slider({ id: 'mask-' + k, label, name: 'Mask ' + label.toLowerCase(), min, max, def: 0, get: () => selMask() ? selMask()[k] || 0 : 0, set: v => { const m = selMask(); if (!m || !m.raster) return; m[k] = v; applyEdge(m); invalidate(1); } });
+  wrap.append(es('edgeFeather', 'Feather', 0, 100), es('edgeShift', 'Shift edge', -50, 50));
+  ed.insertBefore(wrap, ed.querySelector('#mask-op') ? ed.querySelector('#mask-op').nextSibling : ed.firstChild);
+  const ov = el('div', 'frow sm'); ov.id = 'ov-mode'; ov.append(el('span', null, 'Overlay'), seg(OV_MODES, () => S.ovMode || 'red', setOvMode)); ed.insertBefore(ov, wrap);
+  syncers.push(() => { const m = selMask(); wrap.hidden = !(m && m.type === 'brush' && m.raster); });
+}
+CMD_EXTRA.push(() => S.cur && !libVisible() && appEl.dataset.mode === 'pro' && GL ? [
+  { g: 'Masks', name: 'Select skin', keys: '', run: () => { addDetected('skin'); } },
+  { g: 'Masks', name: 'Select sky (refined)', keys: '', run: () => { addDetected('sky'); } },
+  { g: 'Masks', name: 'Select subject (refined)', keys: '', run: () => { addDetected('subject'); } },
+  { g: 'Masks', name: 'Refine mask edge', keys: '', run: refineSel, when: () => !!(selMask() && selMask().raster) },
+  { g: 'Masks', name: 'Overlay: red', keys: '', run: () => setOvMode('red') }, { g: 'Masks', name: 'Overlay: white on black', keys: '', run: () => setOvMode('bw') }, { g: 'Masks', name: 'Overlay: marching edge', keys: '', run: () => setOvMode('edge') }
+].filter(c => !c.when || c.when()) : []);
+// ============================================================================
+// Canvas-2D fallback (no WebGL2): a reduced pipeline, honest about what is missing
+// ============================================================================
+function paintDemo2D(key, w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, h * 0.72); g.addColorStop(0, '#39486a'); g.addColorStop(0.6, '#8f8c98'); g.addColorStop(1, '#c9a78c'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+  const sg = x.createRadialGradient(w * 0.63, h * 0.26, 0, w * 0.63, h * 0.26, h * 0.5); sg.addColorStop(0, 'rgba(255,236,200,.95)'); sg.addColorStop(0.06, 'rgba(255,215,160,.55)'); sg.addColorStop(1, 'rgba(255,200,150,0)'); x.fillStyle = sg; x.fillRect(0, 0, w, h);
+  const hz = h * 0.715;
+  for (let i = 0; i < 7; i++) { const t = i / 6, base = hz - h * (0.30 - 0.27 * t), amp = h * (0.16 - 0.1 * t), v = Math.round(lerp(150, 28, Math.pow(t, 0.6)));
+    x.fillStyle = 'rgb(' + Math.round(v * 0.92) + ',' + Math.round(v * 0.97) + ',' + Math.round(v * 1.08 + 8) + ')'; x.beginPath(); x.moveTo(0, hz);
+    for (let px = 0; px <= w; px += 3) { const u = px / w * (2 + i * 1.3) + i * 7.1; const y = Math.abs(Math.sin(u * 1.7) * 0.5 + Math.sin(u * 4.3 + 1) * 0.28 + Math.sin(u * 9.1 + 2) * 0.12 + Math.sin(u * 23 + i) * 0.04); x.lineTo(px, base - y * amp); }
+    x.lineTo(w, hz); x.fill(); }
+  x.save(); x.translate(0, hz * 2); x.scale(1, -1); x.globalAlpha = 0.8; x.drawImage(c, 0, hz - (h - hz), w, h - hz, 0, hz - (h - hz), w, h - hz); x.restore();
+  x.fillStyle = 'rgba(40,50,62,.35)'; x.fillRect(0, hz, w, h - hz);
+  const id = x.getImageData(0, 0, w, h), d = id.data; for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 9; d[i] = d[i] * 0.72 + 14 + n; d[i + 1] = d[i + 1] * 0.72 + 15 + n; d[i + 2] = d[i + 2] * 0.74 + 18 + n; } x.putImageData(id, 0, 0);
+  return c;
+}
+function geo2D(img, geo, w, h, full) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), [fw, fh] = frameSize(img, geo), cr = full ? [0, 0, 1, 1] : geo.crop, s = w / (cr[2] * fw);
+  x.imageSmoothingQuality = 'high'; x.scale(s, s); x.translate(-cr[0] * fw, -cr[1] * fh); x.translate(fw / 2, fh / 2); x.rotate(-geo.angle * Math.PI / 180); x.scale(geo.flipH ? -1 : 1, geo.flipV ? -1 : 1); x.rotate(geo.rot * Math.PI / 2);
+  x.drawImage(img.bitmap, -img.w / 2, -img.h / 2, img.w, img.h); return c;
+}
+const LIN8 = new Float32Array(256); for (let i = 0; i < 256; i++) LIN8[i] = toLin(i / 255);
+function cpuRender(img, p, w, h, full) {
+  const before = geo2D(img, p.geo, w, h, full), after = document.createElement('canvas'); after.width = w; after.height = h;
+  const x = before.getContext('2d', { willReadFrequently: true }), id = x.getImageData(0, 0, w, h), d = id.data;
+  const e = effective(p), L = e._look, a = e._a; lutKey = ''; const lut = buildLut(p, e);
+  const wb = wbGain(e.temp / 100, e.tint / 100), ev = Math.pow(2, e.exposure), ce = Math.pow(2, e.contrast / 100 * 0.72), hi = e.highlights / 100, sh = e.shadows / 100;
+  const M = L.mtx || I3, mono = L.mono, sat = (1 + e.saturation / 100) * (1 + (L.sat || 0) * a), vib = e.vibrance / 100, vg = e.vignette / 100, vmid = 0.15 + e.vigMid / 100 * 0.7, vf = 0.04 + e.vigFeather / 100 * 0.5, gr = e.grain / 100 * 0.2;
+  const lutAt = (v, row, c) => lut[(row * LUT_N + Math.round(clamp(v, 0, 1) * (LUT_N - 1))) * 4 + c];
+  const LP = Math.log2(PIVOT);
+  for (let y = 0, i = 0; y < h; y++) for (let xx = 0; xx < w; xx++, i += 4) {
+    let r = invFilm(LIN8[d[i]]) * wb[0] * ev, g = invFilm(LIN8[d[i + 1]]) * wb[1] * ev, b = invFilm(LIN8[d[i + 2]]) * wb[2] * ev;
+    const Lb = Math.log2(0.2126 * r + 0.7152 * g + 0.0722 * b + 1e-3) - LP;
+    const wS = (1 - clamp((Lb + 5) / 5.6, 0, 1)) * clamp((Lb + 12) / 4.5, 0, 1), wH = clamp((Lb + 0.4) / 4, 0, 1);
+    const k = Math.pow(2, sh * 1.7 * wS + hi * 0.7 * wH * Math.max(4.52 - Lb, 0) + Math.min(hi, 0) * 0.9 * Math.max(Lb - 4.52, 0));
+    r = PIVOT * Math.pow(Math.max(r * k, 0) / PIVOT, ce); g = PIVOT * Math.pow(Math.max(g * k, 0) / PIVOT, ce); b = PIVOT * Math.pow(Math.max(b * k, 0) / PIVOT, ce);
+    if (a > 0) { const r2 = M[0] * r + M[1] * g + M[2] * b, g2 = M[3] * r + M[4] * g + M[5] * b, b2 = M[6] * r + M[7] * g + M[8] * b; r += (Math.max(r2, 0) - r) * a; g += (Math.max(g2, 0) - g) * a; b += (Math.max(b2, 0) - b) * a; }
+    let R = lutAt(toSRGB(film(r)), 0, 0), G = lutAt(toSRGB(film(g)), 0, 1), B = lutAt(toSRGB(film(b)), 0, 2);
+    if (a > 0) { R += (lutAt(R, 1, 0) - R) * a; G += (lutAt(G, 1, 1) - G) * a; B += (lutAt(B, 1, 2) - B) * a; }
+    let Y = 0.2126 * R + 0.7152 * G + 0.0722 * B;
+    if (mono && a > 0) { const ym = mono[0] * R + mono[1] * G + mono[2] * B; R += (ym - R) * a; G += (ym - G) * a; B += (ym - B) * a; Y = ym; }
+    const ch = Math.max(R, G, B) - Math.min(R, G, B), s2 = sat * (1 + vib * (1 - clamp(ch / 0.5, 0, 1)));
+    R = Y + (R - Y) * s2; G = Y + (G - Y) * s2; B = Y + (B - Y) * s2;
+    if (vg) { const qx = (xx / w - 0.5) * 2, qy = (y / h - 0.5) * 2, dist = Math.hypot(qx, qy) / 1.4142, t = clamp((dist - vmid + vf) / (2 * vf), 0, 1), v = t * t * (3 - 2 * t), m = vg < 0 ? Math.pow(2, vg * 1.3 * v) : 1 + vg * 0.6 * v; R *= m; G *= m; B *= m; }
+    if (gr) { const n = (Math.random() + Math.random() + Math.random() - 1.5) * gr; R += n; G += n; B += n; }
+    d[i] = clamp(R, 0, 1) * 255 + 0.5; d[i + 1] = clamp(G, 0, 1) * 255 + 0.5; d[i + 2] = clamp(B, 0, 1) * 255 + 0.5;
+  }
+  after.getContext('2d').putImageData(id, 0, 0);
+  return { before: geo2D(img, p.geo, w, h, full), after };
+}
+let r2d = null, x2d = null;
+function render2D() { const [ow, oh] = fullOut(), s = Math.min(1, 900 / Math.max(ow, oh)); r2d = cpuRender(S.cur, P, Math.round(ow * s), Math.round(oh * s), cropMode()); }
+function view2D(r, split) {
+  if (!x2d) x2d = glc.getContext('2d'); const d = DPR(), x = x2d; x.setTransform(d, 0, 0, d, 0, 0); x.fillStyle = '#101010'; x.fillRect(0, 0, glc.width, glc.height); if (!r2d) return;
+  x.imageSmoothingQuality = 'high'; x.drawImage(r2d.after, r[0], r[1], r[2], r[3]);
+  if (split > 0) { const sw = Math.min(1, split) * r[2]; x.save(); x.beginPath(); x.rect(r[0], r[1], sw, r[3]); x.clip(); x.drawImage(r2d.before, r[0], r[1], r[2], r[3]); x.restore(); }
+  const zt = S.zoom == null ? 'Fit' : Math.round(curZoom() * DPR() * 100) + '%'; $('#zoomv').textContent = zt;
+}
+function small2D() { if (!r2d) return null; const c = small2D.c || (small2D.c = document.createElement('canvas')); c.width = 320; c.height = 214; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(r2d.after, 0, 0, 320, 214); return { px: x.getImageData(0, 0, 320, 214).data, w: 320, h: 214 }; }
+
+// ============================================================================
+// Wiring and boot
+// ============================================================================
+function wire() {
+  $('#b-open').onclick = () => $('#file').click();
+  $('#file').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) openFiles(f); });
+  appEl.querySelectorAll('#g-tools [data-tool]').forEach(b => { b.onclick = () => setTool(S.tool === b.dataset.tool ? 'view' : b.dataset.tool); });
+  syncers.push(() => appEl.querySelectorAll('#g-tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === S.tool)));
+  $('#b-split').onclick = () => setSplit(!S.splitOn); $('#b-clip').onclick = () => setClip(S.clip ? 0 : 3);
+  $('#clip-l').onclick = () => setClip((S.clip || 0) ^ 2); $('#clip-h').onclick = () => setClip((S.clip || 0) ^ 1);   // each triangle toggles its own warning, as in Lightroom
+  for (const id of ['#b-before', '#b-before-m']) { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); setBefore(true); }); const up = () => setBefore(false); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') setBefore(true); }); b.addEventListener('keyup', up); b.addEventListener('contextmenu', e => e.preventDefault()); }
+  $('#b-cull').onclick = () => setCull(!S.cull); $('#b-fit').onclick = zoomFit; $('#b-one').onclick = () => S.zoom == null ? zoom100() : zoomFit(); $('#zoomv').onclick = () => S.zoom == null ? zoom100() : zoomFit();
+  $('#b-auto').onclick = runAuto; $('#b-undo').onclick = undo; $('#b-redo').onclick = redo;
+  $('#b-copy').onclick = copySettings; $('#b-paste').onclick = pasteSettings; $('#b-paste').disabled = true;
+  $('#b-share').onclick = openShare; $('#b-keys').onclick = openKeys; $('#b-about').onclick = openAbout; $('#b-export').onclick = openExport;
+  $('#b-more').onclick = e => { e.stopPropagation(); openMenu(); };
+  $('#b-mode').onclick = () => setMode(appEl.dataset.mode === 'simple' ? 'pro' : 'simple');
+  $('#mode-seg').querySelectorAll('button').forEach(b => { b.onclick = () => setMode(b.dataset.m); });
+  $('#b-claude').onclick = e => { e.stopPropagation(); toggleClaude(); };
+  $('#ask-st').addEventListener('click', e => { if (e.target.closest('button')) return; if (askShown()) askDetails(); });
+  $('#ask-more').onclick = e => { e.stopPropagation(); askDetails(); }; $('#ask-x').onclick = e => { e.stopPropagation(); askDismiss(); };
+  { let y0 = null; const st = $('#ask-st'); st.addEventListener('pointerdown', e => { y0 = askShown() ? e.clientY : null; }); let yl = 0; st.addEventListener('pointermove', e => { if (y0 == null) return; yl = e.clientY; if (yl - y0 > 18) { y0 = null; askDismiss(); } }); st.addEventListener('pointerup', () => { y0 = null; }); st.addEventListener('pointercancel', () => { if (y0 != null && yl - y0 > 8) askDismiss(); y0 = null; }); }
+  // a tap anywhere else puts the reply away
+  document.addEventListener('pointerdown', e => { if (askShown() && !e.target.closest('#ask,.dlg,#b-claude,#toast')) askDismiss(); }, true);
+  if (window.ResizeObserver) new ResizeObserver(() => placeFix()).observe($('#ask'));
+  for (const id of ['#b-claude', '#ghosttip', '#crit']) { $(id).addEventListener('pointerdown', e => e.stopPropagation()); }
+  $('#b-theme').onclick = () => setTheme(appEl.dataset.theme === 'light' ? 'dark' : 'light');
+  $('#b-lib').onclick = () => openLibrary(); $('#b-sound').onclick = () => setSound(!SFX.on); setSound(SFX.on);
+  ['#invite', '#readout'].forEach(q => $(q).addEventListener('pointerdown', e => e.stopPropagation()));
+  $('#scope-mode').querySelectorAll('button').forEach(b => { b.onclick = () => setScope(b.dataset.m); });
+  $('#scope-c').addEventListener('click', () => { if (isPhone()) setScope(S.scope === 'hist' ? 'wave' : 'hist'); });
+  // drag-drop and paste
+  let dragN = 0;
+  window.addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { dragN++; $('#drop').hidden = false; e.preventDefault(); } });
+  window.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  window.addEventListener('dragleave', () => { dragN = Math.max(0, dragN - 1); if (!dragN) $('#drop').hidden = true; });
+  window.addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('#drop').hidden = true; const dt = e.dataTransfer; if (!dt) return;
+    // a dropped folder: read its entries now (they are only valid during the event), then walk them
+    const dirs = [], loose = []; try { for (const it of [...(dt.items || [])]) { if (it.kind !== 'file') continue; const en = it.webkitGetAsEntry && it.webkitGetAsEntry(); if (en && en.isDirectory) dirs.push(en); else { const f = it.getAsFile && it.getAsFile(); if (f) loose.push(f); } } } catch (err) {}
+    if (dirs.length) { if (!libVisible()) openLibrary(); linkDropped(dirs); if (loose.length) openFiles(loose); return; }
+    const f = loose.length ? loose : [...(dt.files || [])]; if (f.length) openFiles(f); });
+  window.addEventListener('paste', e => { const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { const tx = e.clipboardData && e.clipboardData.getData('text'); if (tx) return; } const fs = e.clipboardData ? [...e.clipboardData.files].filter(f => /^image\//.test(f.type)) : []; if (fs.length) { e.preventDefault(); openFiles(fs); } });
+  // ask box
+  const ai = $('#ask-in');
+  ai.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); askClaude(ai.value); } if (e.key === 'Escape') { ai.blur(); if (S.claudeOpen) toggleClaude(false); } });
+  ai.addEventListener('focus', () => { if (!askBusy) { $('#ask-sug').hidden = false; placeFix(); $('#ask-priv').hidden = false; $('#ask-priv').textContent = 'Asking sends your request and a small (768 px) copy of this edit to Claude. The full-size photo stays in this page.'; } });
+  ai.addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== ai) { if (!askBusy) $('#ask-priv').hidden = true; } }, 120); });
+  $('#ask-point').onclick = () => armPoint();
+  document.addEventListener('pointerdown', e => { if ($('#ghosttip').hidden && ghostT) ghostArm(); }, true);   // any touch restarts the idle clock
+  $('#ask-go').onclick = () => { if (askBusy && askCtl) askCtl.abort(); else askClaude(ai.value); };
+  // layout changes
+  const onResize = () => { layout(); S.pan = [0, 0]; if (S.zoom != null) clampPan(); invalidate(2); };
+  if (window.ResizeObserver) new ResizeObserver(() => { invalidate(2); }).observe(viewEl);
+  window.addEventListener('resize', onResize); phoneMQ.addEventListener ? phoneMQ.addEventListener('change', onResize) : phoneMQ.addListener(onResize);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(); });
+  document.addEventListener('pointerdown', e => { const m = $('#menu'); if (m && !m.contains(e.target)) m.remove(); });
+  if (GL) {
+    E.onlost = () => { busy(true, 'The graphics context was lost. Restoring…', 0); };
+    E.onrestored = () => {
+      drawView.key = ''; for (const p of [mainPipe, thumbPipe]) { p.L0 = p.L1 = p.dev = p.fin = null; p.D = []; p.B = []; p.Uc = []; p.w = p.h = 0; }
+      uploaded = []; lutKey = ''; lastPipeKey = '';
+      for (const img of S.imgs) { if (img.kind === 'demo') { const d = DEMO[img.key], s = 384 / Math.max(d.w, d.h); img.src = E.renderScene(img.key, d.fs, Math.round(d.w * s), Math.round(d.h * s), true); img.full = false; img.upgrading = false; } else img.src = E.sourceFrom(img.bitmap, img.w, img.h); }
+      busy(false); invalidate(0); if (S.cur.kind === 'demo') upgradeDemo(S.cur);
+    };
+  }
+}
+function openMenu() {
+  const old = $('#menu'); if (old) { old.remove(); return; }
+  const m = el('div'); m.id = 'menu'; m.style.right = 'max(8px, env(safe-area-inset-right, 0px))'; m.style.top = '50px';
+  const it = (ic, label, fn, id, off) => { const b = el('button'); b.type = 'button'; if (id) b.id = id; b.append(icon(ic), el('span', null, label)); if (off) b.disabled = true; b.onclick = () => { m.remove(); fn(); }; m.appendChild(b); return b; };
+  const sep = () => m.appendChild(el('div', 'msep'));
+  const ph = isPhone(), K = (b, k) => { if (!ph && b) b.appendChild(el('kbd', null, k)); };
+  if (ph) it('export', 'Export', openExport);
+  // the edits on this photo: copy, paste, reset, and the photo itself
+  K(it('copy', 'Copy edits', () => copySettings(), 'm-copy', !S.cur), MODK + ' Shift C');
+  K(it('paste', 'Paste edits', () => pasteSettings(), 'm-paste', !S.clipP || !S.cur), MODK + ' Shift V');
+  it('reset', 'Reset edits', resetEdits, 'm-reset', !S.cur || !edited(S.cur));
+  const del = it('trash', S.cur && S.cur.dbid ? 'Delete photo' : 'Remove photo', () => deletePhoto(), 'm-del', !S.cur || (!S.cur.dbid && S.imgs.length < 2)); del.classList.add('danger');
+  sep();
+  if (ph) {
+    it('split', S.splitOn ? 'Hide before / after split' : 'Before / after split', () => setSplit(!S.splitOn)); it('clip', S.clip ? 'Hide clipping warnings' : 'Clipping warnings', () => setClip(S.clip ? 0 : 3));
+    it('one', S.zoom == null ? 'Zoom to 100%' : 'Zoom to fit', () => S.zoom == null ? zoom100() : zoomFit());
+  }
+  it('sound', SFX.on ? 'Sound off' : 'Sound on', () => setSound(!SFX.on));
+  it('contrast', appEl.dataset.theme === 'light' ? 'Dark theme' : 'Light theme', () => setTheme(appEl.dataset.theme === 'light' ? 'dark' : 'light'));
+  it('link', 'Share the recipe', openShare); if (!ph) it('keys', 'Keyboard shortcuts', openKeys); it('info', 'About', openAbout);
+  appEl.appendChild(m);
+}
+function setTheme(t) { appEl.dataset.theme = t === 'light' ? 'light' : 'dark'; store.set('theme', appEl.dataset.theme); const b = $('#b-theme'); if (b) b.classList.toggle('on', t === 'light'); document.querySelectorAll('#simple .dialw').forEach(d => d.draw && d.draw()); schedule(); }
+function boot() {
+  setTheme(store.get('theme', 'dark'));
+  buildLeft(); buildDevelop(); buildMasks(); buildGeo(); buildFrameSection(); buildTabs(); buildSimple(); wire();
+  setMode(store.get('mode', isPhone() ? 'simple' : 'pro'), true);
+  if (!GL) { document.querySelectorAll('[data-gl]').forEach(e => { e.hidden = true; }); appEl.querySelectorAll('#g-tools [data-tool="brush"],#g-tools [data-tool="linear"],#g-tools [data-tool="radial"],#b-clip,#b-one').forEach(b => { b.hidden = true; }); }
+  const tb = performance.now();
+  // the three sample photographs decode first (a few tens of ms); the procedural scenes are only a fallback and a test fixture
+  let fromHash = false; const h = location.hash;
+  layout(); renderPresets();
+  const ready = addSamples().then(n => { if (!n) addDemo('ridge', false); }, () => addDemo('ridge', false)).then(() => {
+    const first = S.imgs.find(i => i.key === (isPhone() ? 'portrait' : 'skyline')) || S.imgs[0];
+    selectImage(first); renderStrip();
+    if (h && /^#r[0-9u]-/.test(h)) fromHash = applyCode(h, true);
+    if (h && /^#p-/.test(h)) { importPresetCode(h); fromHash = true; }
+    if (fromHash && !/^#p-/.test(h)) hint('Opened from a shared recipe', 4000);
+    else if (S.cur && S.cur.kind === 'demo') startIntro();
+    $('#b-claude').hidden = false; syncClaudeUI();
+    return libBoot().then(n => { if (!n && !S.lib.length && !store.get('inviteOff', false) && !fromHash && S.cur && (S.cur.kind === 'sample' || S.cur.kind === 'demo')) showInvite(); }, e => { console.warn(e); });
+  });
+  LIB.ready = ready;
+  if (!GL) toast('This browser has no WebGL2: running the reduced canvas pipeline', 4200);
+  // capabilities arrive later, or never; the page is complete without them
+  const cl = window.claude;
+  if (cl && typeof cl.use === 'function') {
+    try { cl.use('sample').then(s => { if (s && !S.sample) { S.sample = s; showAsk(true); } }, () => {}); } catch (e) {}
+    try { cl.use('downloads').then(d => { if (d && !S.downloads) S.downloads = d; }, () => {}); } catch (e) {}
+  }
+}
+boot();
+window.__bootMs = performance.now();
+// ---- test hooks: inert unless a test calls them -----------------------------------------------------------------
+window.__app = {
+  openInfo, developShow, threeVersions, findHorizon, healSource, readExif, autoLevel, blurBackground, exportReplay, canReplay, composePair, ruleVersions,
+  S, get P() { return P; }, E, last: __last, DEF,
+  lib: () => S.lib, libReady: () => LIB.ready, openLibrary, closeLibrary, libOpen, libSetMeta, applySync, matchLook, makeZip, crc32, libVisible, LV, LIB, renderLibFoot, setLibSelecting, presetCode, importPresetCode, openCarousel, openStory, syncClaudeUI, selectByDescription, growRegion, lookTransfer, critique, applyReference, zoneStats,
+  LOOKS, DEVELOP_KEYS, MOODS, openVibe, makeVibe, loadSavedLooks, claudeLooks, skyMaskRaw: () => skyMask(S.cur), skyMaskOf: o => skyMask(o), sourcePixels, refineRaster, skinMask, addDetected, applyEdge, refineSel, snapStroke, setOvMode, maskCover, placeRefined, rasterToGrid, selMask: () => selMask(), renderLibrary, libSave, folderSupport, addFolder, linkHandle, linkFiles, linkDropped, rescanRoot, syncRoot, FOLD, loadFolders, sidecarDialog, writeSidecar, listEntries, libOriginal, removeRoot, syncFolders, LV, openBatch, batchRules, batchValidate, batchPreview, batchApply, batchUndo, batchScope, LIBU, openCompare, openSurvey, focusSharp, sharpBadges, claudeCull, closeCmp, CVs: () => CV, openPalette, commands, fuzzy, copySettings, pasteSettings, pasteGroups, photoMenu, swapSample: async (key, b64) => { SAMPLE_JPG[key] = b64; const i = S.imgs.findIndex(x => x.key === key), img = await addSample(key); if (i >= 0) { const was = S.imgs[i]; S.imgs[i] = img; if (S.cur === was) selectImage(img); } renderStrip(); return img.name; }, resetEdits, deletePhoto, pasteMany, resetMany, edited, setLibSelecting, renderLibFoot, focusSlider, openKeys, openSet, setPlanRule, setPlanClaude, setAccept, setExport, libCanvas, hideInvite, showInvite, setMode, setSTool, glideTo: i => glideTo(i, true), stripLooks, LOOK_AMT0, subjProbe: () => { const r = subjectMask(S.cur); const { w, h } = S.cur.proxy; return { cover: r.cover, ym: r.ym, w, h }; }, wipeStart, wipeEnd, targetStart, shimmer, lightUp, developIn: lightUp, frameLayout, composeFrame, addText, dial,
+  mock(spec) { S.sample = mockSample(spec || {}); showAsk(true); if (!(spec && spec.closed)) { S.claudeOpen = true; syncAskPanel(); } askNoImg = askNoTools = false; askCool = 0; askRepairs = 0; return S.sample.rec; },
+  mockDownloads(spec) { const saved = []; S.downloads = { save: async req => { if (spec && spec.fail) throw { code: spec.fail, message: 'mock' }; saved.push({ filename: req.filename, size: req.data.size, type: req.data.type }); return { status: 'saved' }; } }; return saved; },
+  setDrawerState: setDrawer, ask: t => askClaude(t), toggleClaude, syncAskPanel, stop: () => askCtl && askCtl.abort(), askBusy: () => askBusy,
+  set(k, v) { P[k] = v; syncAll(); invalidate(0); commit(k + ' ' + v); }, commit, setTool, addMask, undo, redo, runAuto, applyCode, recipeCode, selectImage: i => selectImage(S.imgs[i]),
+  renderExport, openFiles, raw: () => RAW, decodeRaw, embeddedJpegs, readSource: (img, w, h) => E.readSource(img.src, w, h), fitRawCurve, rawSrcRead: (H, w, h) => { const s = E.sourceFromRaw(H.data, H.w, H.h, H.curve, H.range, w, h, H.orient); const px = E.readSource(s, w, h); E.freeTex(s.tex); return px; }, autoParams, skyMask, subjectMask, viewRect, previewSize: () => previewSize(), setZoom, zoom100, zoomFit,
+  pixel(u, v) { if (!GL) { if (!r2d) return null; const c = r2d.after; return [...c.getContext('2d', { willReadFrequently: true }).getImageData(Math.floor(u * (c.width - 1)), Math.floor(v * (c.height - 1)), 1, 1).data]; } const p = mainPipe, gl = E.gl, px = new Uint8Array(4); E.bind(p.fin); gl.readPixels(Math.floor(u * (p.w - 1)), Math.floor(v * (p.h - 1)), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px]; },
+  idle() { return new Promise(res => { const t = () => { if (dirtyStage >= 3 && !tweens.length && !thumbJobs.length && !S.cur.upgrading && !raf) res(true); else setTimeout(t, 60); }; t(); }); },
+  intro() { startIntro(); },
+  force(m) { if (m) store.set('force', m); else store.del('force'); },
+  exportTile(n) { EXPORT_TILE = n; },
+  openExport, applyTemplate, TPL, claudeLooks,
+  addDemos() { if (!GL) return; for (const k of DEMO_ORDER) if (!S.imgs.some(i => i.key === k)) addDemo(k, true); renderStrip(); }
+};
+})();
+</script>
+
+
+</body></html>
