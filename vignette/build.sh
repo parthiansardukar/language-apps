@@ -1,15 +1,9 @@
 #!/usr/bin/env bash
-# Puts the app together in _site/. Needs python3, npm and rsvg-convert.
+# Puts the app together in _site/. Needs npm and rsvg-convert.
 set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf _site && mkdir -p _site/icons _site/lib/flashraw
-python3 - <<'P'
-import glob, re
-s = ''.join(open(f, encoding='utf8').read() for f in sorted(glob.glob('app/index.part-*.html')))
-def pic(m): return ''.join(open(f).read().strip() for f in sorted(glob.glob(f'samples/{m[1]}.b64*')))
-s = re.sub(r'@@SAMPLE:(\w+)@@', pic, s)
-open('_site/index.html', 'w', encoding='utf8').write(s)
-P
+cat app/index.part-*.html > _site/index.html
 # FlashRaw, the camera RAW decoder (MIT licence), the exact version the editor was built with
 tmp=$(mktemp -d); (cd "$tmp" && npm pack flashraw@0.5.3 --silent >/dev/null && tar xzf flashraw-0.5.3.tgz)
 for f in browser.js core.js errors.js flashraw.wasm flashraw_bindgen.js flashraw_simd.wasm threads.js worker-entry.browser.js worker-protocol.js worker.browser.js; do cp "$tmp/package/dist/$f" _site/lib/flashraw/; done
