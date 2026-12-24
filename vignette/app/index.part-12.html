@@ -1,0 +1,554 @@
+  if (pair) { const lim = Math.min(E.maxTex || 4096, 4096) / Math.max(w, h); if (lim < 1) { w = Math.round(w * lim); h = Math.round(h * lim); } }
+  let cv = await renderTiled(img, P, w, h, o.sharp, o.onProgress);
+  if (o.target === 'post' || o.target === 'story') {
+    const W = 1080, H = o.target === 'post' ? 1350 : 1920;
+    if (P.frame.style !== 'none' && o.frame !== false) { const F = Object.assign({}, P.frame, { aspect: o.target === 'post' ? '4:5' : '9:16' }); cv = await composeFrame(cv, Object.assign({}, P, { frame: F }), img); cv = coverInto(cv, W, H, null); }
+    else { if (o.frame !== false && (P.frame.date || P.text.length)) cv = await composeFrame(cv, P, img); cv = coverInto(cv, W, H, o.fill || (o.target === 'story' ? 'blur' : null)); }
+  } else if (o.frame !== false && !pair) cv = await composeFrame(cv, P, img);
+  if (pair) cv = composePair(cv, await renderTiled(img, rawOf(P), w, h, 0), o.layout, o.mark === true);
+  else if (o.mark === true) cornerMark(cv.getContext('2d'), cv.width, cv.height);
+  let fmt = o.fmt || 'jpg', blob = await encodeTo(cv, fmt, o.q, o.maxBytes);
+  const type = fmt === 'png' ? 'image/png' : fmt === 'webp' ? 'image/webp' : 'image/jpeg';
+  if (!blob || (blob.type && blob.type !== type)) { blob = await canvasBlob(cv, 'image/png'); fmt = 'png'; }
+  if (fmt === 'jpg' && o.exif !== false) blob = await withExif(blob, img, { artist: o.artist, copyright: o.copyright, w: cv.width, h: cv.height });
+  return { blob, w: cv.width, h: cv.height, fmt, canvas: o.keepCanvas ? cv : null };
+}
+// file names from a template: {name} {date} {n} {w} {h} {look}
+let expSeq = store.get('expSeq', 0);
+function exportName(tpl, r, img, extra) {
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  const t = (tpl || '{name}-' + APP_SLUG).replace(/\{(\w+)\}/g, (m, k) => k === 'name' ? fileBase() : k === 'date' ? d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) : k === 'n' ? String(expSeq).padStart(3, '0') : k === 'w' ? r.w : k === 'h' ? r.h : k === 'look' ? (P.look === 'none' ? 'original' : P.look) : m);
+  return (t.replace(/[^\w\- .]+/g, '').trim().replace(/\s+/g, '-') || 'photo') + (extra || '') + '.' + r.fmt;
+}
+
+// ---- the dialog -----------------------------------------------------------------------------------------
+const EXP = Object.assign({ fmt: 'jpg', q: 90, sharp: 1, layout: 'edit', mark: false, size: { mode: 'full', long: 2048, mp: 12, mb: 2 }, tpl: '{name}-' + APP_SLUG, exif: true, artist: '', copyright: '', target: 'post' }, store.get('export2', {}));
+if (typeof EXP.tpl === 'string') EXP.tpl = EXP.tpl.replace(/\b(safelight|lumens|brightloom)\b/gi, APP_SLUG);   // a template saved under the old name follows the rename
+if (!EXP.size || typeof EXP.size !== 'object') EXP.size = { mode: 'full', long: 2048, mp: 12, mb: 2 };
+function openExport() {
+  if (!S.cur) return; if (S.tool === 'crop') setTool('view');
+  const img = S.cur, b = el('div', 'expd'), msg = el('span', 'msg');
+  const save = () => store.set('export2', EXP);
+  // the three destinations
+  const tg = el('div', 'etargets');
+  const T = [['post', 'Post', '4:5  ·  1080 × 1350', 'r45'], ['story', 'Story', '9:16  ·  1080 × 1920', 'r916'], ['carousel', 'Carousel', 'a wide photo in 3–10 slides', 'rcar'], ['file', 'Full size', (() => { try { const [w, h] = exportOutDims(img, P, { fmt: 'jpg', size: { mode: 'full' }, layout: 'edit' }); return w + ' × ' + h; } catch (e) { return 'original pixels'; } })(), 'rfull']];
+  const tiles = {};
+  T.forEach(([id, name, sub, cls]) => { const t = el('button', 'etg ' + cls); t.type = 'button'; t.id = 'exp-t-' + id; const fr = el('i', 'shape'); t.append(fr, el('b', null, name), el('span', 'num', sub)); tiles[id] = t;
+    t.onclick = () => { if (id === 'carousel') { openCarousel(); return; } EXP.target = id; save(); upd(); }; tg.appendChild(t); });
+  b.appendChild(tg);
+  // story with several photos, from the library
+  const multi = el('button', 'linkb'); multi.type = 'button'; multi.id = 'exp-story'; multi.textContent = 'Story with 2 to 4 photos'; multi.onclick = () => openStory();
+  const dims = el('span', 'num edims'); dims.id = 'exp-dims';
+  const sumRow = el('div', 'esum'); sumRow.append(dims, el('span', 'sp'), multi); b.appendChild(sumRow);
+  // More: the file settings
+  const more = el('details', 'emore'); more.id = 'exp-more'; const sm = el('summary', null, 'More settings'); more.appendChild(sm); b.appendChild(more);
+  const row = (label, c) => { const r = el('div', 'frow'); r.append(el('span', null, label), c); more.appendChild(r); return r; };
+  row('Format', seg([['jpg', 'JPEG'], ['png', 'PNG'], ['webp', 'WebP']], () => EXP.fmt, v => { EXP.fmt = v; upd(); }));
+  const qs = slider({ id: 'exp-q', label: 'Quality', min: 30, max: 100, def: -1, get: () => EXP.q, set: v => { EXP.q = v; save(); } }); qs.style.gridTemplateColumns = '0 minmax(0,1fr) 40px'; qs.sync();
+  const qrow = row('Quality', qs);
+  const szw = el('div', 'esz'), szIn = el('input', 'tin num'); szIn.type = 'number'; szIn.id = 'exp-size-v'; szIn.onkeydown = e => e.stopPropagation();
+  const szSeg = seg([['full', 'Original'], ['long', 'Long edge'], ['mp', 'Megapixels'], ['bytes', 'File size']], () => EXP.size.mode, v => { EXP.size.mode = v; upd(); });
+  szw.append(szSeg, szIn); const szRow = row('Size', szw);
+  szIn.oninput = () => { const v = +szIn.value; if (!(v > 0)) return; if (EXP.size.mode === 'long') EXP.size.long = Math.round(clamp(v, 64, 16384)); else if (EXP.size.mode === 'mp') EXP.size.mp = clamp(v, 0.1, 200); else if (EXP.size.mode === 'bytes') EXP.size.mb = clamp(v, 0.05, 100); updDims(); save(); };
+  row('Output sharpening', seg([[0, 'Off'], [1, 'Low'], [2, 'Standard'], [3, 'High']], () => EXP.sharp, v => { EXP.sharp = v; upd(); }));
+  row('Layout', seg([['edit', 'Edited'], ['pair', 'Before + after'], ['split', 'Split']], () => EXP.layout || 'edit', v => { EXP.layout = v; upd(); }));
+  const mk = row('Corner mark', seg([[false, 'Off'], [true, 'On']], () => EXP.mark === true, v => { EXP.mark = v; upd(); }));
+  const metaRow = row('Camera data', seg([[true, 'Keep'], [false, 'Strip']], () => EXP.exif !== false, v => { EXP.exif = v; upd(); }));
+  const cr = el('input', 'tin'); cr.id = 'exp-copy'; cr.placeholder = '© Your name'; cr.value = EXP.copyright || ''; cr.maxLength = 80; cr.onkeydown = e => e.stopPropagation(); cr.oninput = () => { EXP.copyright = cr.value; EXP.artist = cr.value.replace(/^\s*(©|\(c\))\s*\d*\s*/i, ''); save(); }; row('Copyright', cr);
+  const fn = el('input', 'tin'); fn.id = 'exp-name'; fn.value = EXP.tpl; fn.maxLength = 80; fn.onkeydown = e => e.stopPropagation(); fn.oninput = () => { EXP.tpl = fn.value; save(); updName(); }; const fnr = row('File name', fn);
+  const fnHelp = el('p', 'note'); fnHelp.id = 'exp-name-ex'; more.appendChild(fnHelp);
+  if (S.sample) { const ah = el('div', 'alth'); ah.hidden = true; const ab = el('button', 'chip'); ab.type = 'button'; ab.id = 'exp-alt'; ab.append(icon('sparkle'), el('span', null, 'Write alt text and a caption')); ab.onclick = () => { ab.disabled = true; writeAlt(ah).then(() => { ab.disabled = false; }); }; const ar = row('Words', ab); ar.dataset.claude = '1'; more.appendChild(ah); }
+  const note = el('p', 'note'); note.textContent = 'Rendered here, on this device, from the original file' + (img.origW > img.w ? ' (' + img.origW + ' px; you edit a ' + Math.max(img.w, img.h) + ' px working copy)' : '') + '. Nothing is uploaded.'; more.appendChild(note);
+  const prev = el('img'); prev.id = 'exp-prev'; prev.hidden = true; prev.alt = 'Exported image'; b.appendChild(prev);
+  const bar = el('div', 'eprog'); bar.hidden = true; const bb = el('b'); bar.appendChild(bb); b.appendChild(bar);
+  const ft = el('div', 'ft'), go = el('button', 'btn pri big', 'Save'); go.type = 'button'; go.id = 'exp-go'; ft.append(msg);
+  if (canReplay()) { const rp = el('button', 'btn ln', 'Replay video'); rp.type = 'button'; rp.id = 'exp-replay'; rp.title = 'A short WebM of this edit building up, step by step'; rp.onclick = () => exportReplay(rp, msg, b); ft.appendChild(rp); }
+  ft.appendChild(go);
+  const opts = () => ({ fmt: EXP.fmt, q: EXP.q, sharp: EXP.sharp, layout: EXP.target === 'file' ? EXP.layout : 'edit', mark: EXP.mark === true, size: EXP.target === 'file' ? EXP.size : { mode: 'full' }, target: EXP.target === 'file' ? null : EXP.target, exif: EXP.exif !== false, copyright: EXP.copyright, artist: EXP.artist, maxBytes: EXP.target === 'file' && EXP.size.mode === 'bytes' ? EXP.size.mb * 1048576 : 0 });
+  function updName() { fnHelp.textContent = 'Saves as ' + exportName(EXP.tpl, { w: 0, h: 0, fmt: EXP.fmt === 'jpg' ? 'jpg' : EXP.fmt }, img).replace(/-?0x0|0-0/, '') + '.  Tokens: {name} {date} {n} {w} {h} {look}'; }
+  function updDims() { const o = opts(), [w, h] = exportOutDims(img, P, o); dims.textContent = w + ' × ' + h + ' px' + (EXP.target === 'file' && EXP.size.mode === 'bytes' ? ', at most ' + EXP.size.mb + ' MB' : '') + (EXP.target === 'file' && P.frame.style !== 'none' ? ', frame included' : ''); __last.exportDims = [w, h]; }
+  function upd() {
+    for (const id in tiles) tiles[id].classList.toggle('on', EXP.target === id);
+    const file = EXP.target === 'file'; szRow.style.display = file ? '' : 'none'; mk.style.display = file && (EXP.layout === 'pair' || EXP.layout === 'split') ? '' : 'none';
+    more.querySelectorAll('.frow').forEach(r => { if (r.firstChild && r.firstChild.textContent === 'Layout') r.style.display = file ? '' : 'none'; });
+    qrow.style.display = EXP.fmt === 'png' ? 'none' : ''; metaRow.style.display = EXP.fmt === 'jpg' ? '' : 'none';
+    const m = EXP.size.mode; szIn.style.display = m === 'full' ? 'none' : ''; szIn.value = m === 'long' ? EXP.size.long : m === 'mp' ? EXP.size.mp : EXP.size.mb; szIn.step = m === 'long' ? 1 : 0.1; szIn.setAttribute('aria-label', m === 'long' ? 'Long edge in pixels' : m === 'mp' ? 'Megapixels' : 'Largest file size in MB');
+    go.textContent = EXP.target === 'post' ? 'Save post' : EXP.target === 'story' ? 'Save story' : 'Save photo';
+    updDims(); updName(); save();
+  }
+  go.onclick = async () => {
+    go.disabled = true; msg.textContent = 'Rendering…'; bar.hidden = false; bb.style.width = '4%';
+    await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+    try {
+      const o = opts(); o.onProgress = f => { bb.style.width = Math.round(4 + f * 90) + '%'; }; o.keepCanvas = true;
+      const r = await renderExport(o); invalidate(0); bb.style.width = '100%';
+      expSeq++; store.set('expSeq', expSeq);
+      const name = exportName(EXP.tpl, r, img, EXP.target === 'post' ? '-post' : EXP.target === 'story' ? '-story' : (o.layout === 'pair' || o.layout === 'split' ? '-before-after' : ''));
+      const info = r.w + ' × ' + r.h + ', ' + fmtBytes(r.blob.size) + (r.fmt !== EXP.fmt ? ' (PNG: this browser cannot encode ' + EXP.fmt.toUpperCase() + ')' : '');
+      __last.export = { name, w: r.w, h: r.h, size: r.blob.size, type: r.blob.type, target: EXP.target };
+      const showInline = why => { if (expUrl) URL.revokeObjectURL(expUrl); expUrl = URL.createObjectURL(r.blob); prev.src = expUrl; prev.hidden = false; msg.textContent = why + ' ' + (coarse ? 'Touch and hold the picture to save it.' : 'Right-click the picture to save it.') + ' ' + info; };
+      if (S.downloads) {
+        try { const res = await S.downloads.save({ filename: name, data: r.blob }); msg.textContent = ''; exportReward(r, name, info, res && res.status === 'delivered'); }
+        catch (e) {
+          const c = e && e.code;
+          if (c === 'declined') msg.textContent = 'Not saved. ' + info;
+          else if (c === 'rate_limited') msg.textContent = 'Another save is still open. Finish it, then export again.';
+          else if (c === 'too_large') msg.textContent = 'That file is too large for this destination. Choose a smaller size under More.';
+          else showInline('Saving is not available in this view.');
+        }
+      } else showInline('Rendered.');
+    } catch (e) { console.warn(e); msg.textContent = 'Export failed. Try a smaller size under More.'; }
+    bar.hidden = true; go.disabled = false;
+  };
+  openDialog('Export', b, ft); dlgEl.querySelector('.box').classList.add('expbox'); upd();
+}
+// the reward: the print flies out of the photo into a card, the photo shimmers, and the next step is offered
+function exportReward(r, name, info, delivered) {
+  const src = r.canvas; closeDialog(); shimmer();
+  const card = el('div', 'reward'); card.id = 'reward'; card.setAttribute('role', 'status');
+  const th = el('canvas'); const k = Math.min(1, 220 / Math.max(src.width, src.height)); th.width = Math.round(src.width * k); th.height = Math.round(src.height * k); th.getContext('2d').drawImage(src, 0, 0, th.width, th.height);
+  const tx = el('div', 'rtx'); tx.append(el('b', null, delivered ? 'Sent' : 'Saved'), el('span', null, name), el('span', 'num', info));
+  const acts = el('div', 'racts');
+  if (S.sample && claudeOK()) { const cap = el('button', 'btn pri'); cap.type = 'button'; cap.id = 'reward-cap'; cap.append(icon('sparkle'), el('span', null, 'Post kit')); cap.title = 'Claude writes a caption and alt text, and finds the best 4:5 crop'; const out = el('div', 'rcap'); out.hidden = true;
+    cap.onclick = () => { cap.disabled = true; writeAlt(out, true).then(() => { cap.hidden = true; }); }; acts.appendChild(cap); card.appendChild(out); }
+  const again = el('button', 'btn ln', 'Another size'); again.type = 'button'; again.onclick = () => { card.remove(); openExport(); };
+  const x = ibtn('x', 'Close', () => card.remove()); x.classList.add('rx');
+  acts.appendChild(again); card.prepend(th, tx, acts, x);
+  const old = $('#reward'); if (old) old.remove(); $('#view').appendChild(card);
+  // the print shrinks from the photo's place into the card
+  if (!reduceMotion) { const vr = viewRect(), vb = $('#view').getBoundingClientRect(), cb = th.getBoundingClientRect();
+    const sx = (vr[2]) / Math.max(1, cb.width), dx = vb.left + vr[0] + vr[2] / 2 - (cb.left + cb.width / 2), dy = vb.top + vr[1] + vr[3] / 2 - (cb.top + cb.height / 2);
+    th.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + sx.toFixed(3) + ')', opacity: 0.9 }, { transform: 'none', opacity: 1 }], { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)' }); }
+  sfx('shutter', 0.6);
+  clearTimeout(exportReward.t); exportReward.t = setTimeout(() => { if (card.isConnected && !card.querySelector('.rcap:not([hidden])')) card.classList.add('out'); setTimeout(() => { if (card.classList.contains('out')) card.remove(); }, 400); }, 9000);
+}
+// ============================================================================
+// The first thirty seconds, and the parts people share: captions on the photo, "Develop it for me",
+// three versions, the edit replay, heal spots, auto level, soft proof, photo info.
+// ============================================================================
+const wait = ms => new Promise(r => setTimeout(r, reduceMotion ? Math.min(ms, 60) : ms));
+function cap(text, why, done) { // a quiet line on the photo saying what is happening
+  const c = $('#cap'); clearTimeout(cap.t); if (!text) { c.hidden = true; return; }
+  c.textContent = String(text).slice(0, 90); if (why) { const s = document.createElement('small'); s.textContent = String(why).slice(0, 160); c.appendChild(s); }
+  c.classList.toggle('done', !!done); c.hidden = false; if (done) cap.t = setTimeout(() => { c.hidden = true; }, 3200);
+}
+let showBusy = false, showStop = false;
+function ctaChips(host) { // the two performing buttons, as chips in the ask bar
+  const mk = (label, fn, id) => { const c = el('button', 'chip on', label); c.type = 'button'; c.id = id; c.onpointerdown = e => e.preventDefault(); c.onclick = fn; host.appendChild(c); };
+  mk('Fix it', developShow, 'chip-develop'); mk('Three versions', threeVersions, 'chip-three'); mk('Ideas', ideas, 'chip-ideas');
+}
+function ideas() { if (appEl.dataset.mode === 'simple') { claudeLooks(); return; } const c = $('#crit'); if (!c.hidden && !CL.busy) { c.hidden = true; return; } critique(c); }
+function syncCta() {
+  const c = $('#cta'); if (!c) return; c.hidden = true; c.textContent = ''; return;   // retired in round 5: everything Claude offers is behind the one Claude button
+  const askOn = !$('#ask').hidden, show = !askOn && !S.intro && !showBusy && S.tool === 'view' && !S.ctaOff && !!S.cur && appEl.dataset.mode !== 'simple' && $('#invite').hidden && !(S.cur.kind === 'user' && S.cur.hi > 0) && !S.cull && !$('#reward');   // once your own photo has an edit, the prompts get out of the way
+  if (show && !c.firstChild) {
+    const b = (cls, label, fn, id) => { const x = el('button', 'btn ' + cls, label); x.type = 'button'; x.id = id; x.onclick = fn; c.appendChild(x); return x; };
+    if (!isPhone()) b('pri', 'Open your photo', () => $('#file').click(), 'cta-open');
+    b(isPhone() ? 'pri' : 'ln', 'Develop it for me', developShow, 'cta-develop'); b('ln', isPhone() ? '3 versions' : 'Three versions', threeVersions, 'cta-three');
+    const x = ibtn('x', 'Hide', () => { S.ctaOff = true; syncCta(); }); c.appendChild(x);
+  }
+  c.hidden = !show;
+}
+syncers.push(syncCta);
+['#cta', '#cap'].forEach(q => $(q).addEventListener('pointerdown', e => e.stopPropagation()));
+const pick = (o, keys) => { const r = {}; for (const k of keys) if (k in o && typeof o[k] === 'number') r[k] = o[k]; return r; };
+// what the rule-based engine thinks this picture is, from its statistics
+function sceneGuess(st) {
+  const backlit = (st.p99 > 0.85 && st.p50 < 0.3 && st.p10 < 0.1) || ((st.fracClip || 0) > 0.06 && st.p50 < 0.45 && st.p10 < 0.3), night = st.p50 < 0.13 && st.p90 < 0.5, hazy = st.p99 - st.p01 < 0.6;
+  return { backlit, night, hazy };
+}
+// "Fix it" / "Develop it for me": the whole edit worked out at once, revealed by one before/after sweep,
+// any mask shown by a brief edge glow, one caption saying what changed. Under two seconds.
+async function developShow() {
+  if (!S.cur) return;
+  if (showBusy) { showStop = true; if (!S.sample) return; await new Promise(r => { const t = () => showBusy ? setTimeout(t, 30) : r(); t(); }); }
+  try { await developShow2(); } catch (e) { console.error('develop', e && e.stack || e); showBusy = false; S.show = false; }
+}
+function sweepSplit(ms) { // after wipes in over before, right to left
+  return new Promise(res => { const t0 = performance.now(); S.splitOn = true; S.split = 1; schedule();
+    const step = ts => { const t = clamp((ts - t0) / ms, 0, 1); S.split = 1 - bez(.65, 0, .35, 1, t); schedule(); if (t < 1 && !showStop) requestAnimationFrame(step); else { S.splitOn = false; S.split = 0.5; schedule(); res(); } };
+    requestAnimationFrame(step); });
+}
+// the subject is lifted toward a mid-tone (about 0.45 display luminance on a backlit face), never by less than a visible amount
+function subjectLift(r, sc) {
+  const ym = clamp(r.ym || 0.4, 0.02, 0.95), tgt = sc.backlit ? 0.52 : 0.5;
+  const ev = clamp(Math.log2(toLin(tgt) / toLin(ym)), sc.backlit ? 0.6 : 0.15, sc.backlit ? 1.5 : 0.6);
+  return sc.backlit ? { exposure: Math.round(ev * 20) / 20, shadows: 22, contrast: 8 } : { exposure: Math.round(ev * 20) / 20, contrast: 6, clarity: 6 };
+}
+// mean absolute luminance difference (0-255) between two small renders
+function smallLuma() { renderMain(0); const s = E.readSmall(mainPipe), n = s.w * s.h, y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = 0.2126 * s.px[i * 4] + 0.7152 * s.px[i * 4 + 1] + 0.0722 * s.px[i * 4 + 2]; return y; }
+function smallLumaP(I, p) { // the same measure from a 128 px render of a recipe on the thumbnail pipe: no full-size render needed
+  const [ow, oh] = outSize(I, p.geo), s = 128 / Math.max(ow, oh), w = Math.max(8, Math.round(ow * s)), h = Math.max(8, Math.round(oh * s));
+  syncMasks(I, p); renderWith(thumbPipe, I, p, w, h, 0, { scale: s, sel: -1 }); const px = E.readFinal(thumbPipe); lutKey = '';
+  const n = w * h, y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = 0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]; return y; }
+function meanDiff(a, b) { let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]); return d / a.length; }
+function fixRecipe(I) { // the rule engine's finished edit for this photo
+  const st = I.stats, sc = sceneGuess(st), t = autoParams(st), p = rawOf(P);
+  Object.assign(p, pick(t, ['exposure', 'whites', 'blacks', 'contrast', 'vibrance', 'clarity', 'texture', 'dehaze']));
+  p.temp = clamp(t.temp || 0, -30, 30); p.tint = clamp(t.tint || 0, -12, 12);
+  p.highlights = Math.min(t.highlights || 0, st.p99 > 0.92 ? -45 : -15); p.shadows = Math.max(t.shadows || 0, sc.backlit ? 45 : st.p10 < 0.08 ? 25 : 10);
+  p.vignette = -10; p.masks = [];
+  let sky = null, subj = null;
+  // what the masks would hold: a sky has to look like sky (not warmer than it is blue: a cream wall is not a sky)
+  const meanIn = ras => { const pr = I.proxy; if (!pr || !ras) return null; let r = 0, g = 0, b = 0, n = 0; const R = Math.sqrt(ras.length) | 0;
+    for (let y = 0; y < R; y += 2) for (let x = 0; x < R; x += 2) { const w = ras[y * R + x] / 255; if (w < 0.5) continue; const i = (Math.floor(y / R * pr.h) * pr.w + Math.floor(x / R * pr.w)) * 4; r += pr.px[i] * w; g += pr.px[i + 1] * w; b += pr.px[i + 2] * w; n += w; }
+    return n ? [r / n, g / n, b / n] : null; };
+  if (GL) { const r = skyMask(I), m = r.cover > 0.1 && r.cover < 0.72 ? meanIn(r.raster) : null; if (m && m[0] <= m[2] * 1.04) { sky = newMask('sky', { raster: r.raster }); Object.assign(sky.adj, { exposure: -0.3, dehaze: 15, saturation: 8 }); p.masks.push(sky); } }
+  if (GL && (sc.backlit || !sky)) { const r = subjectMask(I); if (r.cover > 0.06 && r.cover < 0.6) { subj = newMask('subject', { raster: r.raster }); Object.assign(subj.adj, subjectLift(r, sc)); p.masks.push(subj); } }
+  // the look follows the subject: a portrait look for people, a green-friendly one for foliage, a rich one for sky and city
+  const pr = I.proxy; let gr = 0, nn = 0; if (pr) for (let i = 0; i < pr.px.length; i += 64) { const R = pr.px[i], G = pr.px[i + 1], B = pr.px[i + 2]; nn++; if (G > R * 1.08 && G > B * 1.05 && G > 40) gr++; }
+  const green = nn ? gr / nn : 0;
+  const look = sc.night ? 'lamplight' : sc.backlit || (subj && !sky) ? 'pacific' : green > 0.25 ? 'verde' : sky ? 'saturday' : 'pacific';
+  // a rich slide on a blue sky is dense already: keep the blacks and the warming in check, so glass and shadows keep detail
+  if (look === 'saturday') { p.blacks = Math.max(p.blacks, -12); p.whites = Math.min(p.whites, 20); if (sky) sky.adj.exposure = -0.15; }
+  if (sky && p.temp > 0) p.temp = Math.round(p.temp / 2);
+  p.look = look; p.lookAmt = 70; if (sc.night) { p.nr = 35; p.nrColor = 50; }
+  const words = [];
+  if (subj && subj.adj.exposure > 0) words.push(sc.backlit ? 'Subject lifted out of the shadow' : 'Brighter subject'); else if (p.exposure > 0.12) words.push('Brighter'); else if (p.exposure < -0.12) words.push('Richer, darker');
+  if (p.shadows >= 25 && !sc.backlit) words.push('shadows opened'); else if (p.highlights <= -40 && !sky) words.push('highlights held');
+  if (sky) words.push('sky held back');
+  if (p.temp > 4) words.push('warmer light'); else if (p.temp < -4) words.push('cooler light');
+  if (!words.length) words.push('Balanced light and colour');
+  const L = lookById(look); words[0] = words[0][0].toUpperCase() + words[0].slice(1);
+  return { p, caption: words.join(', ') + '. ' + L.name + ' at 70%.', maskIx: subj ? p.masks.indexOf(subj) : sky ? 0 : -1 };
+}
+async function developShow2() {
+  if (S.sample) { $('#ask-in').value = ''; askClaude('Edit this photo for me: a finished, natural grade. Recover what is under- or over-exposed, use a sky or subject mask if one helps, and finish with a look that suits it.'); return; }
+  showBusy = true; S.show = true; showStop = false; endIntro(); if (S.tool !== 'view' && appEl.dataset.mode !== 'simple') setTool('view'); syncCta(); cancelTweens();
+  const I = S.cur, t0 = performance.now();
+  try {
+    cap('Working out the edit…');
+    await new Promise(r => requestAnimationFrame(r));
+    const f = fixRecipe(I); if (S.cur !== I) return;
+    let dv = 0;
+    // a minimum visible difference: if the edit moves the picture by less than 8 levels on average, push it harder once
+    // (measured on small renders of both recipes, so the photo itself is rendered once)
+    if (GL) { const y0 = smallLumaP(I, P); dv = meanDiff(y0, smallLumaP(I, f.p)); if (dv < 8) { const q = cloneP(f.p); q.lookAmt = 100; q.exposure = clamp(q.exposure + (I.stats.p50 < 0.5 ? 0.2 : 0), -5, 5); q.masks.forEach(m => { if (m.type === 'subject') m.adj.exposure = clamp(m.adj.exposure + 0.35, -4, 4); }); q.vibrance = clamp(q.vibrance + 10, -100, 100); f.p = q; dv = meanDiff(y0, smallLumaP(I, q)); f.caption = f.caption.replace(/ at 70%\./, ' at 100%.'); } }
+    setP(f.p);
+    commit('Fix it: ' + lookById(f.p.look).name);
+    __last.fix = { caption: f.caption, look: f.p.look, masks: f.p.masks.map(m => m.type), subjEv: (f.p.masks.find(m => m.type === 'subject') || { adj: {} }).adj.exposure, diff: Math.round(dv * 10) / 10, ms: 0, compute: Math.round(performance.now() - t0) };
+    cap(f.caption);
+    await sweepSplit(reduceMotion ? 1 : 700);
+    if (f.maskIx >= 0 && S.cur === I) edgeGlow(f.maskIx, 250);
+    shimmer();
+    __last.fix.ms = Math.round(performance.now() - t0);
+    cap(f.caption, null, true);
+  } finally { S.flash = false; showBusy = false; S.show = false; if (S.splitOn && !S.intro) { S.splitOn = false; schedule(); } invalidate(1); syncCta(); }
+}
+// Claude's tools, slowed to the pace of an eye and narrated on the photo
+const TOOL_SAY = { set_adjustments: 'Moving the sliders', set_tone_curve: 'Shaping the tone curve', set_color_mixer: 'Adjusting one colour', set_color_grading: 'Tinting shadows and highlights', apply_look: 'Applying a look', add_mask: 'Drawing a mask', update_mask: 'Refining a mask', set_geometry: 'Reframing' };
+function showTools(tools) {
+  return tools.map(t => { if (t.name === 'get_photo_state') return t;
+    const schema = Object.assign({}, t.inputSchema, { properties: Object.assign({}, t.inputSchema.properties, { why: { type: 'string', description: 'One short sentence shown to the viewer while this step runs: what you are doing and why.' } }) });
+    return Object.assign({}, t, { inputSchema: schema, execute: async (input, ctx) => {
+      const t0 = performance.now(), mask = t.name === 'add_mask' || t.name === 'update_mask' || t.name === 'select_region';
+      cap(input && typeof input.why === 'string' && input.why ? input.why : TOOL_SAY[t.name] || 'Working');
+      const i2 = Object.assign({}, input); delete i2.why; const r = await t.execute(i2, ctx);
+      if ((mask || t.name === 'select_region') && S.sel >= 0) edgeGlow(S.sel, 700);   // the touched area glows, briefly
+      await wait(Math.max(0, 1250 - (performance.now() - t0))); return r;
+    } }); });
+}
+// ---- three versions --------------------------------------------------------------------
+function ruleVersions() {
+  const st = S.cur.stats, t = autoParams(st), sc = sceneGuess(st), hs = { highlights: Math.min(t.highlights || 0, st.p99 > 0.92 ? -50 : -15), shadows: Math.max(t.shadows || 0, sc.backlit ? 55 : 14) };
+  const b = Object.assign({}, t, hs);
+  return [
+    { name: 'Natural', note: 'Balanced exposure and true colour, nothing added.', d: Object.assign({}, b, { vignette: -8 }) },
+    { name: 'Warm light', note: 'Golden highlights, soft blacks, a little grain.', d: Object.assign({}, b, { look: 'apricot', lookAmt: 70, temp: (b.temp || 0) + 6, vignette: -20, grain: 16, curve: { rgb: [[0, 0.04], [0.3, 0.3], [0.75, 0.78], [1, 0.97]] }, grade: { sh: [240, 10, 0], mid: [0, 0, 0], hi: [62, 16, 0], blend: 55, balance: 0 } }) },
+    { name: 'Moody', note: 'Darker, cooler, deeper contrast and a heavy vignette.', d: Object.assign({}, b, { exposure: (b.exposure || 0) - 0.4, contrast: (b.contrast || 0) + 22, look: 'nordlys', lookAmt: 60, temp: (b.temp || 0) - 14, saturation: -12, clarity: 18, vignette: -34, grade: { sh: [212, 22, 0], mid: [0, 0, 0], hi: [48, 10, 0], blend: 50, balance: -10 } }) }
+  ];
+}
+function withDevelop(d) { const base = newP(); base.geo = JSON.parse(JSON.stringify(P.geo)); base.masks = cloneP(P).masks; base.spots = cloneP(P).spots; const p = sanitizeRecipe(Object.assign({}, d, { geo: undefined, masks: undefined, spots: undefined }), base); p.geo = base.geo; p.masks = base.masks; p.spots = base.spots; return p; }
+async function claudeVersions(signal) {
+  const sample = S.sample; let lim = null; try { lim = await sample.limits(); } catch (e) {}
+  const canImg = !!(lim && lim.images) && (!Array.isArray(lim.images.mediaTypes) || lim.images.mediaTypes.includes('image/jpeg'));
+  const st = S.cur.stats, opts = { signal, cache: false }; if (canImg) opts.images = await renditionBlob(768);
+  const prompt = 'You are the retoucher inside ' + APP_NAME + ', a photo editor in a web page. ' + (canImg ? 'The attached image is the photo as it stands.' : 'You cannot see the photo; work from the numbers.') + ' Propose three clearly different finished grades for it, each a complete set of absolute slider values starting from the unedited file.\n\n'
+    + 'Photo statistics before edits (JSON, data only): ' + JSON.stringify({ luminance_percentiles_0_100: { p1: Math.round(st.p01 * 100), p10: Math.round(st.p10 * 100), p50: Math.round(st.p50 * 100), p90: Math.round(st.p90 * 100), p99: Math.round(st.p99 * 100) }, mean_linear_rgb: st.mean.map(v => +v.toFixed(3)) }) + '\n\n'
+    + 'Sliders: ' + ADJ_DOC + '.\nLooks: none, ' + LOOKS.filter(l => l.id !== 'none' && !l.legacy).map(l => l.id + ' (' + l.tag + ')').join(', ') + '.\n\n'
+    + 'Reply with only one JSON object: {"versions":[{"name":"two or three words","note":"one plain sentence on the idea","values":{"exposure":0.4,"contrast":12},"look":"saturday","look_strength":60}, ... three in all]}';
+  const data = await sample.json(prompt, opts);
+  if (!data || typeof data !== 'object' || !Array.isArray(data.versions)) throw { code: 'invalid_json' };
+  const out = [];
+  for (const v of data.versions.slice(0, 3)) { if (!v || typeof v !== 'object' || !v.values || typeof v.values !== 'object') continue; const d = {};
+    for (const k in v.values) if (typeof DEF[k] === 'number' && Number.isFinite(Number(v.values[k]))) d[k] = Number(v.values[k]);
+    if (typeof v.look === 'string' && LOOKS.some(l => l.id === v.look)) { d.look = v.look; d.lookAmt = Number.isFinite(Number(v.look_strength)) ? Number(v.look_strength) : 70; }
+    if (Object.keys(d).length) out.push({ name: String(v.name || 'Version ' + (out.length + 1)).slice(0, 30), note: String(v.note || '').slice(0, 140), d }); }
+  if (out.length < 2) throw { code: 'invalid_json' };
+  return out;
+}
+async function threeVersions() {
+  if (showBusy || !S.cur) return; endIntro(); if (S.tool !== 'view') setTool('view');
+  const body = el('div'), note = el('p', 'note'), grid = el('div', 'vers'); body.append(grid, note);
+  const d = openDialog('Three versions', body); d.querySelector('.box').classList.add('wide');
+  const ctl = new AbortController(), I = S.cur; let closed = false; const obs = new MutationObserver(() => { if (!d.isConnected) { closed = true; ctl.abort(); obs.disconnect(); } }); obs.observe(appEl, { childList: true });
+  let vers = null, by = 'engine';
+  if (S.sample) { note.textContent = 'Asking Claude for three takes on this photo…';
+    try { vers = await claudeVersions(ctl.signal); by = 'claude'; } catch (e) { if (closed) return; const c = e && e.code; if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(c)) { S.sample = null; showAsk(false); } } }
+  if (closed || S.cur !== I) return;
+  if (!vers) vers = ruleVersions();
+  __last.versions = { by, names: vers.map(v => v.name) };
+  note.textContent = (by === 'claude' ? 'Proposed by Claude from a small copy of the photo.' : S.sample ? 'Claude did not return usable versions, so these come from the built-in engine.' : 'Worked out here from the photo’s histogram and colour.') + ' Pick one to apply it as a single History step.';
+  const [ow, oh] = outSize(I, P.geo), long = isPhone() ? 520 : 640, s = Math.min(1, long / Math.max(ow, oh)), w = Math.round(ow * s), h = Math.round(oh * s);
+  for (const v of vers) { const bt = el('button', 'ver'); bt.type = 'button'; const cv = el('canvas'); cv.width = w; cv.height = h; bt.append(cv, el('b', null, v.name), el('span', null, v.note));
+    bt.onclick = () => { closeDialog(); applyDevelop(v.d, 'Version: ' + v.name); }; grid.appendChild(bt); v.cv = cv; }
+  for (const v of vers) { await new Promise(r => requestAnimationFrame(r)); if (closed || S.cur !== I) break; try { v.cv.getContext('2d').drawImage(renderCanvas(withDevelop(v.d), w, h, s, 0), 0, 0); } catch (e) {} }
+  uploaded = []; invalidate(0);
+}
+// ---- edit replay: the grade building up, as a short WebM --------------------------------
+function canReplay() { try { return !!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && MediaRecorder.isTypeSupported('video/webm')); } catch (e) { return false; } }
+function lerpP(a, b, t) {
+  const p = cloneP(b); for (const k of DEVELOP_KEYS) if (typeof DEF[k] === 'number') p[k] = lerp(a[k], b[k], t);
+  if (a.look !== b.look) p.lookAmt = b.lookAmt * t;
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) p.hsl[i][j] = lerp(a.hsl[i][j], b.hsl[i][j], t);
+  for (const z of ['sh', 'mid', 'hi']) { p.grade[z][1] = lerp(a.grade[z][1], b.grade[z][1], t); p.grade[z][2] = lerp(a.grade[z][2], b.grade[z][2], t); }
+  p.masks.forEach(m => { const o = a.masks.find(x => x.id === m.id); for (const k in m.adj) m.adj[k] = lerp(o ? o.adj[k] || 0 : 0, m.adj[k], t); });
+  return p;
+}
+async function exportReplay(btn, msg, body) {
+  const I = S.cur; let steps = I.hist.slice(0, I.hi + 1).map(h => ({ label: h.label, P: h.P }));
+  if (steps.length < 2) { msg.textContent = 'Make an edit first: the replay plays your History.'; return; }
+  while (steps.length > 12) steps = steps.filter((s, i) => i === 0 || i === steps.length - 1 || i % 2 === 0);
+  btn.disabled = true; msg.textContent = 'Recording the replay…';
+  try {
+    const [ow, oh] = outSize(I, P.geo), s = Math.min(1, 960 / Math.max(ow, oh)), w = Math.round(ow * s / 2) * 2, h = Math.round(oh * s / 2) * 2, geo = JSON.stringify(P.geo), spots = JSON.stringify(P.spots || []);
+    const fix = p => { const q = cloneP(p); q.geo = JSON.parse(geo); q.spots = JSON.parse(spots); return q; };
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const x = cv.getContext('2d'), fs = Math.max(11, Math.round(Math.min(w, h) * 0.026));
+    const paint = (p, label) => { x.drawImage(renderCanvas(p, w, h, s, 0), 0, 0); x.save(); x.font = '500 ' + fs + 'px Inter, system-ui, sans-serif'; x.textBaseline = 'alphabetic'; const tw = x.measureText(label).width; x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(fs * 0.8, h - fs * 2.7, tw + fs * 1.2, fs * 1.9); x.fillStyle = '#fff'; x.fillText(label, fs * 1.4, h - fs * 1.4); x.restore(); if (EXP.mark !== false) cornerMark(x, w, h); };
+    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+    const stream = cv.captureStream(30), rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 5e6 }), chunks = [];
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    const stopped = new Promise(r => { rec.onstop = r; });
+    const hold = async (p, label, ms) => { const t0 = performance.now(); do { paint(p, label); await new Promise(r => setTimeout(r, 80)); } while (performance.now() - t0 < ms); };
+    const raw = rawOf(P); paint(raw, 'As shot'); rec.start(); await hold(raw, 'As shot', 800);
+    let prev = raw;
+    for (let i = 0; i < steps.length; i++) { const cur = fix(steps[i].P), label = steps[i].label.replace(/^(Claude|Develop|Fix it): /, '');
+      for (let k = 1; k <= 5; k++) { paint(lerpP(prev, cur, k / 5), label); await new Promise(r => setTimeout(r, 70)); }
+      await hold(cur, label, 380); prev = cur; msg.textContent = 'Recording the replay… ' + Math.round((i + 1) / steps.length * 100) + '%'; }
+    await hold(prev, 'Edited in ' + APP_NAME, 1100);
+    rec.stop(); await stopped; stream.getTracks().forEach(t => t.stop());
+    const blob = new Blob(chunks, { type: 'video/webm' }), name = fileBase() + '-replay.webm', info = w + ' × ' + h + ', ' + fmtBytes(blob.size);
+    __last.replay = { name, size: blob.size, w, h, steps: steps.length };
+    const inline = why => { let v = body.querySelector('#exp-vid'); if (!v) { v = document.createElement('video'); v.id = 'exp-vid'; v.controls = true; v.loop = true; v.muted = true; v.playsInline = true; body.appendChild(v); } if (exportReplay.url) URL.revokeObjectURL(exportReplay.url); exportReplay.url = URL.createObjectURL(blob); v.src = exportReplay.url; msg.textContent = why + ' ' + info; };
+    if (S.downloads) { try { const res = await S.downloads.save({ filename: name, data: blob }); msg.textContent = (res && res.status === 'delivered' ? 'Sent: ' : 'Saved: ') + name + ', ' + info; } catch (e) { inline(e && e.code === 'declined' ? 'Not saved.' : 'Saving video is not available in this view; it plays here.'); } }
+    else inline('Recorded. It plays here.');
+  } catch (e) { console.warn(e); msg.textContent = 'This browser could not record the replay.'; }
+  uploaded = []; lutKey = ''; invalidate(0); btn.disabled = false;
+}
+// ---- heal spots ----------------------------------------------------------------------------
+S.healSize = 2.2; S.healMode = 'heal';
+function healBar() {
+  const tb = $('#toolbar2'); if (S.tool !== 'heal') { if (tb.dataset.k === 'heal') { tb.dataset.k = ''; } return; }
+  if (tb.dataset.k === 'heal' && !tb.hidden) return; tb.dataset.k = 'heal'; tb.textContent = ''; tb.hidden = false;
+  const md = seg([['heal', 'Heal'], ['clone', 'Clone']], () => S.healMode, v => { S.healMode = v; }); md.id = 'heal-mode';
+  const sz = slider({ id: 'heal-size', label: 'Size', min: 0.6, max: 8, step: 0.1, dec: 1, def: -1, get: () => S.healSize, set: v => { S.healSize = v; schedule(); } });
+  const cl = el('button', 'btn ln', 'Clear all'); cl.type = 'button'; cl.onclick = () => { if (P.spots.length) { P.spots = []; invalidate(0); commit('Heal spots cleared'); } };
+  const dn = el('button', 'btn ln', 'Done'); dn.type = 'button'; dn.onclick = () => setTool('view');
+  tb.append(md, sz, cl, dn); sz.sync();
+}
+syncers.push(healBar);
+let healHover = null, healDrag = null;
+viewEl.addEventListener('pointermove', e => { if (S.tool !== 'heal') return; const r = viewEl.getBoundingClientRect(); healHover = [e.clientX - r.left, e.clientY - r.top];
+  if (healDrag) { const s = scr2src(healHover[0], healHover[1]), o = healDrag.o, d = [s[0] - healDrag.s0[0], s[1] - healDrag.s0[1]]; if (Math.hypot(d[0], d[1]) > 0.002) healDrag.moved = true;
+    if (healDrag.what === 'src') { o.dx = clamp(healDrag.d0[0] + d[0], -0.5, 0.5); o.dy = clamp(healDrag.d0[1] + d[1], -0.5, 0.5); }
+    else { o.x = clamp(healDrag.p0[0] + d[0], 0, 1); o.y = clamp(healDrag.p0[1] + d[1], 0, 1); }
+    invalidate(0); }
+  schedule(); });
+viewEl.addEventListener('pointerleave', () => { healHover = null; schedule(); });
+viewEl.addEventListener('pointerup', () => { if (!healDrag) return; const h = healDrag; healDrag = null;
+  if (!h.moved && h.what === 'spot') { P.spots.splice(P.spots.indexOf(h.o), 1); invalidate(0); commit('Heal spot removed'); return; }   // a click on a spot, without moving, removes it
+  if (h.moved) commit(h.what === 'src' ? 'Heal source moved' : 'Heal spot moved'); });
+viewEl.addEventListener('pointerdown', e => {
+  if (S.tool !== 'heal' || e.button || e.target.closest('#toolbar2,#ask,#cta,#scope')) return; e.stopImmediatePropagation(); e.preventDefault();
+  const r = viewEl.getBoundingClientRect(), s = scr2src(e.clientX - r.left, e.clientY - r.top); if (s[0] < -0.2 || s[0] > 1.2 || s[1] < -0.2 || s[1] > 1.2) return;
+  try { viewEl.setPointerCapture(e.pointerId); } catch (er) {}
+  const asp = S.cur.w / S.cur.h, hs = P.spots.findIndex(o => Math.hypot((o.x + o.dx - s[0]) * asp, o.y + o.dy - s[1]) < o.r), hit = P.spots.findIndex(o => Math.hypot((o.x - s[0]) * asp, o.y - s[1]) < o.r);
+  if (hit >= 0) { const o = P.spots[hit]; healDrag = { what: 'spot', o, s0: s, p0: [o.x, o.y] }; return; }
+  if (hs >= 0) { const o = P.spots[hs]; healDrag = { what: 'src', o, s0: s, d0: [o.dx, o.dy] }; return; }
+  if (s[0] < 0 || s[0] > 1 || s[1] < 0 || s[1] > 1) return;
+  if (P.spots.length >= MAX_SPOTS) { toast('That is ' + MAX_SPOTS + ' spots, the limit. Remove one to add another.'); return; }
+  const rr = S.healSize / 100, src = healSource(S.cur, s[0], s[1], rr), o = { x: s[0], y: s[1], r: rr, dx: src.dx, dy: src.dy, g: src.g }; if (S.healMode === 'clone') { o.c = 1; o.g = 1; }
+  P.spots.push(o); invalidate(0); commit(S.healMode === 'clone' ? 'Clone spot' : 'Heal spot');
+}, true);
+function drawExtra() { // heal circles, drawn over the overlay canvas
+  if (S.tool !== 'heal' || !S.cur) return; const x = ovc.getContext('2d'), d = DPR(); x.save(); x.setTransform(d, 0, 0, d, 0, 0);
+  const vr = viewRect(), rad = r => { const a = src2scr([0.5, 0.5]), b = src2scr([0.5, 0.5 + r]); return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  x.lineWidth = 1.2;
+  for (const o of P.spots) { const a = src2scr([o.x, o.y]), b = src2scr([o.x + o.dx, o.y + o.dy]), R = rad(o.r);
+    x.strokeStyle = 'rgba(0,0,0,.6)'; x.beginPath(); x.arc(a[0], a[1], R + 1, 0, 6.2832); x.stroke();
+    x.strokeStyle = o.c ? '#ffd58a' : '#fff'; x.beginPath(); x.arc(a[0], a[1], R, 0, 6.2832); x.stroke();
+    x.setLineDash([3, 3]); x.beginPath(); x.arc(b[0], b[1], R, 0, 6.2832); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); x.setLineDash([]); }
+  if (healHover) { x.strokeStyle = 'rgba(255,255,255,.85)'; x.beginPath(); x.arc(healHover[0], healHover[1], rad(S.healSize / 100), 0, 6.2832); x.stroke(); }
+  x.restore();
+}
+// ---- lens blur behind the subject ------------------------------------------------------------
+function blurBackground() {
+  if (!GL || !S.cur) return; if (P.masks.length >= MAXM) { toast('A photo can carry ' + MAXM + ' masks. Delete one to add another.'); return; }
+  const r = subjectMask(S.cur); if (r.cover < 0.03) { toast('No clear subject found to keep sharp'); return; }
+  const m = newMask('subject', { raster: r.raster, name: 'Background blur', invert: true }); m.adj.blur = 55; P.masks.push(m); S.sel = P.masks.length - 1; S.overlay = false;
+  syncAll(); invalidate(1); commit('Lens blur behind the subject'); toast('Background blurred: the subject mask is the depth. Adjust Lens blur in the mask.', 3200);
+}
+// ---- auto level ------------------------------------------------------------------------------
+function autoLevel() {
+  if (!S.cur) return; const g = P.geo; if (g.rot || g.flipH || g.flipV) { toast('Auto level works before rotating or flipping'); return; }
+  const a = findHorizon(S.cur); if (a == null) { toast('No clear horizon or level line found'); return; }
+  if (Math.abs(a) < 0.13) { toast('It already looks level'); return; }
+  g.angle = clamp(Math.round(a * 10) / 10, -45, 45); refitCrop(); syncAll(); invalidate(0); commit('Auto level ' + (g.angle > 0 ? '+' : '') + g.angle.toFixed(1) + '°'); toast('Levelled by ' + Math.abs(g.angle).toFixed(1) + '°');
+}
+// ---- soft proof ------------------------------------------------------------------------------
+function setProof(on) { S.proof = on; $('#b-proof').classList.toggle('on', on); schedule(); if (on) hint('Soft proof, matte paper: paper white and black, hatching on colours a print cannot hold', 4200); }
+$('#b-proof').onclick = () => setProof(!S.proof);
+window.addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '') || dlgEl || libVisible()) return; const k = e.key.toLowerCase(); if (k === 'q') setTool(S.tool === 'heal' ? 'view' : 'heal'); else if (k === 'p' && GL) setProof(!S.proof); });
+// ---- photo info ------------------------------------------------------------------------------
+function openInfo() {
+  const I = S.cur; if (!I) return; const b = el('div'), kv = el('div', 'kv'); b.appendChild(kv);
+  const row = (k, v) => { if (v == null || v === '') return; kv.append(el('span', null, k), el('b', null, String(v))); };
+  const [ow, oh] = outSize(I, P.geo), x = I.exif || {};
+  row('Name', I.name); row('Working size', I.w + ' × ' + I.h + ' px'); if (I.origW && I.origW !== I.w) row('Original size', I.origW + ' × ' + I.origH + ' px'); row('After crop', ow + ' × ' + oh + ' px');
+  if (I.kind === 'sample') row('Source', sampleCredit(I.key) + ', embedded in this page (' + I.origW + ' × ' + I.origH + ' JPEG)');
+  if (I.kind === 'demo') { row('Source', 'Procedural scene, rendered by a shader in this page'); row('Data', GL && E.float ? 'Scene-linear, half-float: highlights are kept above white' : '8-bit'); }
+  else if (Object.keys(x).length) { row('Camera', [x.make, x.model].filter(Boolean).join(' ')); row('Lens', x.lens); row('Exposure', x.exposureTime ? (x.exposureTime >= 0.4 ? +x.exposureTime.toFixed(1) : '1/' + Math.round(1 / x.exposureTime)) + ' s' : ''); row('Aperture', x.fNumber ? 'f/' + +x.fNumber.toFixed(1) : ''); row('ISO', x.iso); row('Focal length', x.focalLength ? Math.round(x.focalLength) + ' mm' + (x.focal35 ? ' (' + x.focal35 + ' mm equiv.)' : '') : ''); row('Compensation', x.bias ? (x.bias > 0 ? '+' : '') + x.bias.toFixed(1) + ' EV' : ''); row('Taken', x.taken); row('Orientation tag', x.orientation ? x.orientation + (x.orientation > 1 ? ' (applied on open)' : '') : ''); row('Software', x.software); }
+  else row('EXIF', 'None in this file');
+  b.appendChild(el('p', 'note', I.kind === 'demo' ? '' : 'Read from the file here in the page. Exports are new files and do not carry this data.'));
+  openDialog('Photo info', b);
+}
+// ---- picker readout: swatch, hue/saturation/lightness and a marker on the histogram -----------
+function readoutExtra(r, g, b) {
+  const sw = $('#scope-sw'), mk = $('#scope-mk'), hs = $('#scope-hsl');
+  if (r == null) { sw.style.background = 'transparent'; mk.hidden = true; hs.textContent = ''; return; }
+  sw.style.background = 'rgb(' + r + ',' + g + ',' + b + ')';
+  const mx = Math.max(r, g, b) / 255, mn = Math.min(r, g, b) / 255, l = (mx + mn) / 2, d = mx - mn; let h = 0; const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  if (d) { const R = r / 255, G = g / 255, B = b / 255; h = mx === R ? ((G - B) / d) % 6 : mx === G ? (B - R) / d + 2 : (R - G) / d + 4; h = (h * 60 + 360) % 360; }
+  hs.textContent = '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('') + '   H ' + Math.round(h) + '°  S ' + Math.round(s * 100) + '  L ' + Math.round(l * 100);
+  const y = (r * 0.2126 + g * 0.7152 + b * 0.0722) / 255; mk.hidden = S.scope !== 'hist'; mk.style.left = 'calc(9px + (100% - 18px) * ' + y.toFixed(3) + ')';
+}
+if (isPhone()) { $('#scope').classList.add('min'); $('#scope').addEventListener('click', () => $('#scope').classList.toggle('min')); }   // on a phone the histogram starts folded so it does not sit on the photo
+// ---- keyboard first: command palette, copy and paste by group, the shortcuts sheet -------------------------------
+const CMD_EXTRA = [];   // other modules add their own commands: functions that return a list
+const MODK = /Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘' : 'Ctrl';
+// every action, with where it lives and its key. when() hides what does not apply right now
+function commands() {
+  const has = () => !!S.cur, pro = () => appEl.dataset.mode === 'pro', lib = () => libVisible(), sel = () => lib() && LV.selecting && LV.sel.size > 0;
+  const T = (id, name) => ({ g: 'Tools', name, keys: { view: 'V', crop: 'R', wb: 'W', heal: 'Q', brush: 'K', linear: 'M', radial: 'Shift M', target: 'T', paint: 'B' }[id], when: () => has() && !lib(), run: () => { if (!pro()) setMode('pro'); setTool(id); } });
+  const out = [
+    { g: 'File', name: 'Open photos…', keys: '', run: () => $('#file').click() },
+    { g: 'File', name: 'Library', keys: 'G', run: () => openLibrary(), when: () => !lib() },
+    { g: 'File', name: 'Back to the photo', keys: 'Esc', run: () => closeLibrary(), when: lib },
+    { g: 'File', name: 'Export…', keys: 'E', run: () => openExport(), when: () => has() && !lib() },
+    { g: 'File', name: 'Share recipe link…', keys: '', run: () => openShare(), when: () => has() && !lib() },
+    { g: 'File', name: 'Panorama carousel…', keys: '', run: () => openCarousel(), when: () => has() && !lib() },
+    { g: 'Edit', name: 'Undo', keys: MODK + ' Z', run: undo, when: () => has() && !lib() },
+    { g: 'Edit', name: 'Redo', keys: MODK + ' Shift Z', run: redo, when: () => has() && !lib() },
+    { g: 'Edit', name: 'Auto tone', keys: 'A', run: runAuto, when: () => has() && !lib() },
+    { g: 'Edit', name: 'Copy edits…', keys: MODK + ' Shift C', run: copySettings, when: () => has() && !lib() },
+    { g: 'Edit', name: 'Paste edits…', keys: MODK + ' Shift V', run: pasteSettings, when: () => has() && !lib() && !!S.clipP },
+    { g: 'Edit', name: 'Reset edits', keys: '', run: () => resetEdits(), when: () => has() && !lib() },
+    { g: 'File', name: 'Delete photo…', keys: '', run: () => deletePhoto(), when: () => has() && !lib() && !!S.cur.dbid },
+    { g: 'Edit', name: 'Reset all develop settings', keys: '', run: () => applyDevelop({}, 'Reset develop'), when: () => has() && !lib() },
+    T('view', 'Move and zoom'), T('crop', 'Crop and straighten'), T('wb', 'White balance picker'), T('heal', 'Heal dust spots'), T('brush', 'Brush mask'), T('linear', 'Linear gradient'), T('radial', 'Radial gradient'), T('target', 'Touch to adjust'), T('paint', 'Paint light and shadow'),
+    { g: 'View', name: 'Before / after', keys: 'Space', run: () => setBefore(!S.before), when: () => has() && !lib() },
+    { g: 'View', name: 'Before / after split', keys: 'Y', run: () => setSplit(!S.splitOn), when: () => has() && !lib() },
+    { g: 'View', name: 'Clipping warnings', keys: 'J', run: () => setClip(S.clip ? 0 : 3), when: () => has() && !lib() },
+    { g: 'View', name: 'Fit or 100%', keys: 'Z', run: () => S.zoom == null ? zoom100() : zoomFit(), when: () => has() && !lib() },
+    { g: 'View', name: 'Histogram or waveform', keys: 'H', run: () => setScope(S.scope === 'hist' ? 'wave' : 'hist'), when: () => has() && !lib() && pro() },
+    { g: 'View', name: 'Mask overlay', keys: 'O', run: () => { S.overlay = !S.overlay; syncAll(); invalidate(1); }, when: () => has() && !lib() && pro() },
+    { g: 'View', name: 'Cull: one photo at a time', keys: 'C', run: () => setCull(!S.cull), when: () => has() && !lib() },
+    { g: 'View', name: 'Simple mode', keys: '', run: () => setMode('simple'), when: pro },
+    { g: 'View', name: 'Pro mode', keys: '', run: () => setMode('pro'), when: () => !pro() },
+    { g: 'View', name: 'Light or dark theme', keys: '', run: () => setTheme(appEl.dataset.theme === 'light' ? 'dark' : 'light') },
+    { g: 'Claude', name: 'Open or close Claude', keys: '/', run: () => toggleClaude(), when: () => !!S.sample && !lib() },
+    { g: 'Looks', name: 'Match a vibe from a picture…', keys: '', run: () => openVibe(), when: () => has() && !lib() },
+    { g: 'Library', name: 'Select all', keys: MODK + ' A', run: () => { setLibSelecting(true); libFiltered().forEach(i => LV.sel.add(i)); for (const i of LV.tiles.keys()) libTile(i); renderLibFoot(); }, when: lib },
+    { g: 'Library', name: 'Edit as a set…', keys: '', run: () => openSet([...LV.sel]), when: () => sel() && LV.sel.size >= 2 },
+    { g: 'Library', name: 'Sync settings…', keys: '', run: () => libSyncDialog([...LV.sel]), when: sel },
+    { g: 'Library', name: 'Match look…', keys: '', run: () => libMatchDialog([...LV.sel]), when: () => sel() && LV.sel.size >= 2 },
+    { g: 'Library', name: 'Export selected…', keys: '', run: () => libExportDialog([...LV.sel]), when: sel },
+    { g: 'Help', name: 'Keyboard shortcuts', keys: '?', run: openKeys },
+    { g: 'Help', name: 'About ' + APP_NAME, keys: '', run: openAbout }
+  ];
+  for (const f of CMD_EXTRA) for (const c of f()) out.push(c);
+  // every look, and every slider of the Develop panel by name
+  for (const L of LOOKS) if (L.id !== 'none' && !L.legacy) out.push({ g: 'Looks', name: 'Look: ' + L.name, sub: L.fam, keys: '', when: () => has() && !lib(), run: () => { P.look = L.id; if (P.lookAmt < 30) P.lookAmt = LOOK_AMT0; P.lookMood = 0; syncAll(); invalidate(0); commit('Look ' + L.name); } });
+  for (const k of Object.keys(NAMES)) if (typeof DEF[k] === 'number' && k !== 'fxSeed' && document.getElementById('sl-' + k)) out.push({ g: 'Sliders', name: 'Adjust ' + NAMES[k], keys: '', when: () => has() && !lib() && pro(), run: () => focusSlider(k) });
+  return out.filter(c => !c.when || c.when());
+}
+function focusSlider(k) {
+  const inp = document.getElementById('sl-' + k); if (!inp) return false; const tr = inp.parentElement.querySelector('.tr');
+  const sec = inp.closest('.sec'); if (sec && sec.classList.contains('shut')) sec.querySelector('h3').click();
+  if (appEl.dataset.mode === 'pro' && typeof setRightTab === 'function' && !inp.offsetParent) setRightTab('develop');
+  tr.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' }); tr.focus({ preventScroll: true }); return true;
+}
+// fuzzy match: every typed letter in order; word starts and runs score higher, shorter names win ties
+function fuzzy(q, s) {
+  q = q.toLowerCase().trim(); if (!q) return 1; s = s.toLowerCase(); let i = 0, score = 0, run = 0, last = -2;
+  for (let j = 0; j < s.length && i < q.length; j++) {
+    if (q[i] === ' ') { i++; j--; continue; }
+    if (s[j] === q[i]) { const start = j === 0 || /[\s:/(-]/.test(s[j - 1]); run = j === last + 1 ? run + 1 : 0; score += 1 + (start ? 6 : 0) + run * 3; last = j; i++; }
+  }
+  return i < q.length ? 0 : score - s.length * 0.02;
+}
+function openPalette() {
+  if ($('#pal')) { closePalette(); return; }
+  const back = el('div', 'pal-bg'), box = el('div', 'pal'), inp = el('input', 'pal-in'), list = el('div', 'pal-l');
+  back.id = 'pal'; inp.type = 'text'; inp.placeholder = 'Type a command, a look or a slider'; inp.setAttribute('aria-label', 'Command'); inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-controls', 'pal-l'); inp.setAttribute('aria-expanded', 'true'); inp.autocomplete = 'off'; inp.spellcheck = false;
+  list.id = 'pal-l'; list.setAttribute('role', 'listbox'); box.append(inp, list, el('div', 'pal-f', '↑ ↓ to move  ·  Enter to run  ·  Esc to close')); back.appendChild(box); appEl.appendChild(back);
+  const all = commands(); let rows = [], at = 0; const ret = document.activeElement;
+  const draw = () => {
+    const q = inp.value; rows = all.map(c => ({ c, s: fuzzy(q, c.name + (c.sub ? ' ' + c.sub : '')) + (fuzzy(q, c.g) > 0 && q.length > 2 ? 0.5 : 0) })).filter(r => r.s > 0);
+    if (q.trim()) rows.sort((a, b) => b.s - a.s); rows = rows.slice(0, 60); at = clamp(at, 0, Math.max(0, rows.length - 1)); list.textContent = '';
+    let g = null;
+    rows.forEach((r, i) => {
+      if (!q.trim() && r.c.g !== g) { g = r.c.g; list.appendChild(el('div', 'pal-g', g)); }
+      const it = el('div', 'pal-i' + (i === at ? ' on' : '')); it.setAttribute('role', 'option'); it.id = 'pal-o' + i; it.setAttribute('aria-selected', i === at ? 'true' : 'false');
+      it.append(el('span', 'pal-n', r.c.name)); if (r.c.sub) it.append(el('span', 'pal-s', r.c.sub)); if (q.trim()) it.append(el('span', 'pal-s', r.c.g));
+      if (r.c.keys) { const k = el('span', 'pal-k'); r.c.keys.split(' ').forEach(p => k.appendChild(el('kbd', null, p))); it.appendChild(k); }
+      it.onpointerdown = e => { e.preventDefault(); run(i); }; it.onpointermove = () => { if (at !== i) { at = i; mark(); } }; list.appendChild(it);
+    });
+    if (!rows.length) list.appendChild(el('div', 'pal-e', 'Nothing matches'));
+    inp.setAttribute('aria-activedescendant', rows.length ? 'pal-o' + at : '');
+  };
+  const mark = () => { list.querySelectorAll('.pal-i').forEach((e, i) => { e.classList.toggle('on', i === at); e.setAttribute('aria-selected', i === at ? 'true' : 'false'); }); const o = list.querySelector('.pal-i.on'); if (o) o.scrollIntoView({ block: 'nearest' }); inp.setAttribute('aria-activedescendant', o ? o.id : ''); };
+  const run = i => { const r = rows[i]; closePalette(true); if (!r) return; __last.palette = r.c.name; try { r.c.run(); } catch (e) { console.warn('command', e); } };
+  inp.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = clamp(at + (e.key === 'ArrowDown' ? 1 : -1), 0, rows.length - 1); mark(); }
+    else if (e.key === 'Enter') { e.preventDefault(); run(at); }
+    else if (e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) { e.preventDefault(); closePalette(); }
+  });
+  inp.addEventListener('input', () => { at = 0; draw(); });
+  back.addEventListener('pointerdown', e => { if (e.target === back) closePalette(); });
+  back._ret = ret; draw(); inp.focus();
+}
+function closePalette(running) { const p = $('#pal'); if (!p) return; p.remove(); if (!running && p._ret && p._ret.focus) p._ret.focus(); }
+
+// ---- copy and paste settings, by group -------------------------------------------------------------------------
+const CLIP_DEFAULT = ['light', 'wb', 'color', 'curve', 'grade', 'look', 'detail', 'fx'];
+function groupList(on, diff, onlyIn) {
+  const grid = el('div', 'lgroups');
+  for (const [id, name, keys] of SYNC_GROUPS) {
+    if (onlyIn && !onlyIn.includes(id)) continue;
+    const lab = el('label', 'lgrp'), cb = el('input'); cb.type = 'checkbox'; cb.checked = on.has(id); cb.dataset.g = id; cb.onchange = () => { if (cb.checked) on.add(id); else on.delete(id); };
+    const used = keys.some(k => k in diff); lab.append(cb, el('span', null, name), el('i', null, used ? 'set' : 'default')); lab.classList.toggle('used', used); grid.appendChild(lab);
+  }
+  return grid;
+}
+function copySettings(groups, from) {
+  const img = from && from.P ? from : S.cur; if (!img) return; const src = img === S.cur ? P : img.P;
+  const done = g => { S.clipP = cloneP(src); S.clipGroups = g; S.clipFrom = img.name; S.clipboard = recipeDiff(src); store.set('clipGroups', g); $('#b-paste').disabled = false; const names = SYNC_GROUPS.filter(x => g.includes(x[0])).map(x => x[1]); toast('Copied ' + (names.length > 3 ? names.length + ' groups' : names.join(', ')) + '. Open another photo and paste.', 2600); if (LV.selecting) renderLibFoot(); };
+  if (Array.isArray(groups)) { done(groups); return; }
+  const on = new Set(store.get('clipGroups', CLIP_DEFAULT)), b = el('div');
+  b.append(el('p', 'note', 'Choose what to copy from ' + img.name + '. Groups marked “set” have been changed on it.'), groupList(on, recipeDiff(src)));
+  const ft = el('div', 'ft'), go = el('button', 'btn pri', 'Copy'); go.type = 'button'; go.id = 'copy-go'; ft.appendChild(go);
+  go.onclick = () => { closeDialog(); done([...on]); };
+  openDialog('Copy edits', b, ft); go.focus();
+}
+function pasteGroups(groups, label) {
+  const sp = S.clipP; if (!sp || !S.cur) return Promise.resolve();
+  cancelTweens(); const tgt = {};
+  for (const g of SYNC_GROUPS) if (groups.includes(g[0])) for (const k of g[2]) {
+    if (k === 'masks') { P.masks = P.masks.filter(m => m.type === 'brush' || m.type === 'sky' || m.type === 'subject').concat(cloneP(sp).masks.filter(m => m.type === 'linear' || m.type === 'radial' || m.type === 'lum' || m.type === 'color').map(m => Object.assign(m, { id: maskSeq++ }))).slice(0, MAXM); syncMasks && syncMasks(); }
+    else if (typeof sp[k] === 'number') tgt[k] = sp[k]; else P[k] = JSON.parse(JSON.stringify(sp[k]));
+  }
+  if (groups.includes('geo')) P.geo.crop = fitCrop(S.cur, P.geo, P.geo.crop);
+  return tweenTo(tgt, 380).then(() => { syncAll(); invalidate(0); commit(label || 'Paste settings'); });
+}

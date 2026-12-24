@@ -1,0 +1,688 @@
+  while (qh < qt) { const i = q[qh++], x = i % w, y = (i / w) | 0; for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) if (j >= 0 && !m[j] && !gnd[j]) { gnd[j] = 1; q[qt++] = j; } }
+  const pre = m.slice();
+  let cover = 0, sl = 0, sb = 0; for (let i = 0; i < n; i++) { if (!gnd[i]) m[i] = 1; if (m[i]) { cover++; sl += L[i]; sb += B[i]; } }
+  // a warm, mid-toned, even area at the top of the frame is a wall or a ceiling, not sky: a real warm sky varies a lot
+  let warmFlat = false; if (cover && sb / cover > 0.015 && sl / cover < 0.88) { let c = 0, ml = 0, ma = 0, mb = 0, vl = 0, vc = 0;   // measured on the grown area, before clouds were filled in
+    for (let i = 0; i < n; i++) if (pre[i]) { c++; ml += L[i]; ma += A[i]; mb += B[i]; } ml /= c; ma /= c; mb /= c;
+    for (let i = 0; i < n; i++) if (pre[i]) { vl += (L[i] - ml) * (L[i] - ml); vc += (A[i] - ma) * (A[i] - ma) + (B[i] - mb) * (B[i] - mb); }
+    warmFlat = Math.sqrt(vl / c) + Math.sqrt(vc / c) * 2 < 0.06 * sc; __last.skyVar = Math.sqrt(vl / c) + Math.sqrt(vc / c) * 2; }
+  __last.sky = { cover: cover / n, L: cover ? sl / cover : 0, b: cover ? sb / cover : 0, warmFlat, sc };
+  if (!cover || cover > n * 0.97 || (sl / cover < 0.42 * sc && sb / cover > -0.02) || warmFlat) return { raster: new Uint8Array(MASK_RES * MASK_RES), cover: 0 };
+  let g = guided(Y, boxBlur(m, w, h, 1), w, h, Math.max(3, Math.round(w / 48)), 0.0008);
+  for (let i = 0; i < n; i++) g[i] = clamp((g[i] - 0.25) / 0.5, 0, 1);
+  g = finishMask(Y, g, w, h, o);
+  return { raster: upsampleMask(g, w, h), cover: cover / n };
+}
+// Horizon: the tilt (within ±12°) at which horizontal edges line up best. Returns degrees to straighten by, or null.
+function findHorizon(img) {
+  const { L, w, h } = proxyPlanes(img), Ls = boxBlur(L, w, h, 1); const pts = [];
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const i = y * w + x, gy = Ls[i + w] - Ls[i - w], gx = Ls[i + 1] - Ls[i - 1]; const mag = Math.abs(gy); if (mag > 0.035 && mag > Math.abs(gx) * 1.6) pts.push(x - w / 2, y - h / 2, mag); }
+  if (pts.length < 150) return null;
+  let best = -1, ba = 0, flat = 0; const bins = new Float32Array(h * 2 + 8);
+  for (let a = -12; a <= 12.001; a += 0.25) { const t = Math.tan(a * Math.PI / 180); bins.fill(0);
+    for (let k = 0; k < pts.length; k += 3) { const r = pts[k + 1] - pts[k] * t + h; bins[clamp(Math.round(r), 0, bins.length - 1)] += pts[k + 2]; }
+    let s = 0; for (let i = 0; i < bins.length; i++) s += bins[i] * bins[i];
+    if (s > best) { best = s; ba = a; } if (Math.abs(a) < 0.01) flat = s; }
+  if (best < flat * 1.04 && Math.abs(ba) > 0.01) return 0;        // no clear winner: leave it level
+  return ba;
+}
+// Heal: choose where to copy from. Try a ring of offsets around the spot and take the smoothest patch whose
+// surroundings match the spot's surroundings; return the offset and the brightness ratio to blend it in.
+function healSource(img, x, y, r) {
+  const { px, w, h } = img.proxy, asp = img.w / img.h;
+  const lum = (u, v) => { const X = clamp(Math.round(u * (w - 1)), 0, w - 1), Yy = clamp(Math.round(v * (h - 1)), 0, h - 1), i = (Yy * w + X) * 4; return (toLin(px[i] / 255) * 0.2126 + toLin(px[i + 1] / 255) * 0.7152 + toLin(px[i + 2] / 255) * 0.0722); };
+  const ring = (cx, cy, rr) => { let s = 0, s2 = 0, n = 0; for (let k = 0; k < 12; k++) { const a = k / 12 * 6.2832, v = lum(cx + Math.cos(a) * rr / asp, cy + Math.sin(a) * rr); s += v; s2 += v * v; n++; } return [s / n, Math.sqrt(Math.max(0, s2 / n - s * s / n / n))]; };
+  const patch = (cx, cy) => { let s = 0, s2 = 0, n = 0; for (let k = 0; k < 9; k++) { const v = lum(cx + ((k % 3) - 1) * r * 0.5 / asp, cy + (((k / 3) | 0) - 1) * r * 0.5); s += v; s2 += v * v; n++; } return [s / n, Math.sqrt(Math.max(0, s2 / n - s * s / n / n))]; };
+  const around = ring(x, y, r * 1.5); let best = null;
+  for (const d of [2.4, 3.4]) for (let k = 0; k < 12; k++) { const a = k / 12 * 6.2832, dx = Math.cos(a) * r * d / asp, dy = Math.sin(a) * r * d, sx = x + dx, sy = y + dy;
+    if (sx < 0.01 || sx > 0.99 || sy < 0.01 || sy > 0.99) continue; const p = patch(sx, sy), cost = p[1] * 3 + Math.abs(p[0] - around[0]) + d * 0.002; if (!best || cost < best.cost) best = { cost, dx, dy, m: p[0] }; }
+  if (!best) best = { dx: r * 2.4 / asp, dy: 0, m: around[0] };
+  return { dx: best.dx, dy: best.dy, g: clamp(around[0] / Math.max(best.m, 1e-4), 0.7, 1.4) };
+}
+// EXIF, read from the JPEG's APP1 segment here in the page. Returns {} when there is none.
+function readExif(buf) {
+  const out = {}; try {
+    const v = new DataView(buf); if (v.getUint16(0) !== 0xFFD8) return out; let o = 2;
+    while (o + 4 < v.byteLength) { const mk = v.getUint16(o), len = v.getUint16(o + 2); if ((mk & 0xFF00) !== 0xFF00) break;
+      if (mk === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) { parse(o + 10); break; } if (mk === 0xFFDA) break; o += 2 + len; }
+    function parse(t) {
+      const le = v.getUint16(t) === 0x4949, u16 = p => v.getUint16(p, le), u32 = p => v.getUint32(p, le);
+      const str = (p, n) => { let s = ''; for (let i = 0; i < n && p + i < v.byteLength; i++) { const c = v.getUint8(p + i); if (!c) break; s += String.fromCharCode(c); } return s.replace(/[^\x20-\x7e]/g, '').trim().slice(0, 60); };
+      const rat = (p, sg) => { const a = sg ? v.getInt32(p, le) : u32(p), b = sg ? v.getInt32(p + 4, le) : u32(p + 4); return b ? a / b : 0; };
+      const ifd = (p, tags) => { if (p + 2 > v.byteLength) return; const n = Math.min(u16(p), 200);
+        for (let i = 0; i < n; i++) { const e = p + 2 + i * 12; if (e + 12 > v.byteLength) return; const tag = u16(e), type = u16(e + 2), cnt = u32(e + 4), name = tags[tag]; if (!name) continue;
+          const sz = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8][type] || 1, vp = cnt * sz > 4 ? t + u32(e + 8) : e + 8; if (vp + cnt * sz > v.byteLength) continue;
+          out[name] = type === 2 ? str(vp, cnt) : type === 3 ? u16(vp) : type === 4 ? u32(vp) : type === 5 ? rat(vp) : type === 10 ? rat(vp, true) : v.getUint8(vp); } };
+      ifd(t + u32(t + 4), { 0x010F: 'make', 0x0110: 'model', 0x0112: 'orientation', 0x8769: 'exifIFD', 0x0131: 'software' });
+      if (out.exifIFD) ifd(t + out.exifIFD, { 0x829A: 'exposureTime', 0x829D: 'fNumber', 0x8827: 'iso', 0x9003: 'taken', 0x920A: 'focalLength', 0xA434: 'lens', 0xA405: 'focal35', 0x9204: 'bias' });
+      delete out.exifIFD;
+    }
+  } catch (e) {}
+  return out;
+}
+function exifLine(x) { // "Camera · lens · 1/250 s · f/2.8 · ISO 400 · 35 mm"
+  if (!x) return ''; const a = [];
+  const cam = [x.make, x.model].filter(Boolean).join(' ').replace(/^(\S+) \1/i, '$1'); if (cam) a.push(cam); if (x.lens) a.push(x.lens);
+  if (x.exposureTime) a.push((x.exposureTime >= 0.4 ? +x.exposureTime.toFixed(1) : '1/' + Math.round(1 / x.exposureTime)) + ' s');
+  if (x.fNumber) a.push('f/' + +x.fNumber.toFixed(1)); if (x.iso) a.push('ISO ' + x.iso); if (x.focalLength) a.push(Math.round(x.focalLength) + ' mm');
+  return a.join('  ·  ');
+}
+// ============================================================================
+// App core: state, photos, render scheduling, history, thumbnails, scopes.
+// ============================================================================
+const APP_NAME = 'Vignette';                     // the one place the name lives (build.sh puts it in <title> too)
+const APP_SLUG = APP_NAME.toLowerCase();           // file names people see (exports, zips)
+// where this browser keeps settings and the library: still under the round 5-13 name, so renaming the app never
+// moves anyone's photos, linked folders or saved looks (nobody sees these keys)
+const STORE_SLUG = 'lumens';
+const OLD_SLUG = 'safelight';                      // the round 1-5 name: settings, the library and share links made under it still load
+// settings move to the new prefix on first use; a key under the old prefix is copied once, then the old copy is left alone
+(function migrateStore() { try { const ks = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(OLD_SLUG + '.') === 0) ks.push(k); }
+  for (const k of ks) { const n = STORE_SLUG + k.slice(OLD_SLUG.length); if (localStorage.getItem(n) == null) localStorage.setItem(n, localStorage.getItem(k)); localStorage.removeItem(k); } } catch (e) {} })();
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(STORE_SLUG + '.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(STORE_SLUG + '.' + k, JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(STORE_SLUG + '.' + k); } catch (e) {} }
+};
+const FORCE = store.get('force', null);           // test hook: '2d' or '8bit'
+const glc = $('#gl'), ovc = $('#ov'), viewEl = $('#view'), appEl = $('#app');
+const E = Engine(glc, FORCE);
+const GL = E.ok;
+const phoneMQ = matchMedia('(max-width:820px), (pointer:coarse) and (max-height:500px)');   // a phone held sideways is still a phone
+const isPhone = () => phoneMQ.matches;
+const coarse = matchMedia('(pointer:coarse)').matches;
+const reduceMotion = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const DPR = () => Math.min(window.devicePixelRatio || 1, 2);
+const SRC_MAX = GL ? Math.min(E.maxTex, coarse ? 3072 : 4096) : 1600;
+const PROXY_MAX = coarse ? 1280 : 1680;
+
+const S = {
+  imgs: [], cur: null, tool: 'view', splitOn: false, split: 0.5, before: false, clip: false, overlay: true,
+  zoom: null, pan: [0, 0], sel: -1, scope: 'hist', draft: false, clipboard: null, presets: store.get('presets', []),
+  sample: null, downloads: null, brush: { size: 12, feather: 60, flow: 70, erase: false, snap: store.get('brushSnap', false) }, ovMode: store.get('ovMode', 'red'), intro: null, busy: 0, hsl: 0, curveCh: 'rgb'
+};
+let P = newP();
+const mainPipe = GL ? E.pipe() : null, thumbPipe = GL ? E.pipe() : null, pipeB = GL ? E.pipe() : null;
+let uploaded = [];           // raster refs currently in each GPU mask layer
+let slowN = 0, lastFrameTs = 0;
+let dirtyStage = 3, raf = 0, scopeDirty = false, lastScope = 0, lastRenderMs = 0;
+const syncers = [];
+const syncAll = () => { for (const f of syncers) f(); };
+const cropMode = () => S.tool === 'crop';
+
+function toast(msg, ms) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), ms || 2200); }
+function busy(on, label, frac) { const b = $('#busy'); if (on) { b.hidden = false; $('#busy-t').textContent = label || 'Rendering'; $('#busy-b').style.width = Math.round((frac || 0) * 100) + '%'; } else b.hidden = true; }
+
+// ---- photos ---------------------------------------------------------------------
+let imgSeq = 1;
+function makeImage(o) {
+  return Object.assign({ id: imgSeq++, name: 'Photo', kind: 'user', w: 1, h: 1, src: null, proxy: null, stats: null, P: newP(), hist: [], hi: -1, snaps: [], thumb: null, full: true }, o);
+}
+function setProxy(img) {
+  const long = 320, s = long / Math.max(img.w, img.h), w = Math.max(8, Math.round(img.w * s)), h = Math.max(8, Math.round(img.h * s));
+  let px;
+  if (GL) px = E.readSource(img.src, w, h);
+  else { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img.bitmap, 0, 0, w, h); px = x.getImageData(0, 0, w, h).data; }
+  img.proxy = { px, w, h }; img.stats = computeStats(px, w, h);
+}
+// The starting grade each built-in photo opens with: deliberately half finished.
+const DEMO_GRADE = {
+  ridge: { exposure: 0.45, contrast: 16, highlights: -62, shadows: 44, whites: 8, blacks: -22, dehaze: 40, temp: 8, tint: 4, vibrance: 30, clarity: 14, texture: 6, vignette: -12, look: 'saturday', lookAmt: 45,
+    masks: [{ type: 'linear', name: 'Sky', p0: [0.5, 0.05], p1: [0.5, 0.5], adj: { exposure: -0.35, dehaze: 18, contrast: 10 } }] },
+  bust: { exposure: 1.25, contrast: 4, highlights: -88, shadows: 62, whites: -24, blacks: -6, temp: 6, vibrance: 14, nr: 20, nrColor: 30, look: 'pacific', lookAmt: 55,
+    masks: [{ type: 'radial', name: 'Figure', c: [0.5, 0.5], r: [0.42, 0.5], feather: 80, adj: { exposure: 0.7, contrast: 8, clarity: 8 } }] },
+  still: { exposure: 0.75, contrast: 14, temp: 16, tint: 3, shadows: 16, highlights: -14, vibrance: 20, texture: 14, vignette: -20, look: 'verde', lookAmt: 40 }
+};
+// A small placeholder of a built-in photo: quick to render, enough for the filmstrip and a first view.
+function demoPlaceholder(img, long) {
+  if (img.src || !GL) return;
+  const d = DEMO[img.key], s = (long || 384) / Math.max(d.w, d.h), w = Math.round(d.w * s), h = Math.round(d.h * s);
+  E.freeTex(E.renderScene(img.key, d.fs, 8, 8, true).tex); E.gl.finish();       // compile outside the timing
+  const t0 = performance.now(); img.src = E.renderScene(img.key, d.fs, w, h, true);
+  const one = new Uint8Array(4); E.readSource(img.src, 1, 1);                        // forces the GPU to finish
+  img.cost = (performance.now() - t0) / (w * h);
+  setProxy(img);
+}
+// ---- the sample photographs (real JPEGs from Unsplash, embedded as base64) -------------------------------
+const SAMPLE_ORDER = ['portrait', 'skyline', 'waterfall', 'beach', 'camera'];   // skyline has no picture in this build; its place is kept so shared recipe codes still match
+const SAMPLE_META = {
+  portrait: { name: 'Portrait', about: 'a woman in a red patterned blouse, soft beige room' },
+  skyline: { name: 'Manhattan', about: 'a Manhattan street looking toward One World Trade Center: red-brick walk-ups, a glass tower, the Manhattan Bridge overpass, a yellow cab and two cyclists, under a pale cloudy sky' },
+  waterfall: { name: 'Waterfall', about: 'a twin waterfall in rainforest, from the air' },
+  beach: { name: 'Beach', about: 'a Caribbean beach framed by two leaning palms: a tan umbrella over two wicker loungers and a small table, turquoise sea, pale blue sky, sea-grape leaves in the foreground' },
+  camera: { name: 'Camera', about: 'flash-lit portrait of a person in a grey suit jacket hiding their face behind a cream compact film camera with a red lens ring, white wall' } };
+// a sample whose photo was swapped gets a new storage name, so a recipe saved for the old photo is not laid on the new one
+const SAMPLE_REV = { skyline: '.nyc2', beach: '.v2' }, sampleStore = key => 'img2.' + key + (SAMPLE_REV[key] || '');
+// who took each sample (from Robert's Unsplash file names); the two older ones are credited to Unsplash until their names are known
+const SAMPLE_BY = { skyline: 'Getty Images', beach: 'Luigi Comba', camera: 'Natalia Blauth' };
+const sampleCredit = key => SAMPLE_BY[key] ? 'Photo by ' + SAMPLE_BY[key] + ' on Unsplash' : 'Photo from Unsplash';
+function sampleBytes(key) { const b = atob(SAMPLE_JPG[key]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+async function decodeSample(key) {
+  try { return await createImageBitmap(new Blob([sampleBytes(key)], { type: 'image/jpeg' })); }
+  catch (e) { return await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = 'data:image/jpeg;base64,' + SAMPLE_JPG[key]; }); }   // an older browser: an Image element
+}
+async function addSample(key) {
+  const bmp = await decodeSample(key), bw = bmp.naturalWidth || bmp.width, bh = bmp.naturalHeight || bmp.height;
+  let w = bw, h = bh, src = bmp;
+  if (Math.max(w, h) > SRC_MAX || !(bmp instanceof ImageBitmap)) { const k = Math.min(1, SRC_MAX / Math.max(w, h)); w = Math.round(w * k); h = Math.round(h * k); const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(bmp, 0, 0, w, h); src = c; }
+  const img = makeImage({ key, name: SAMPLE_META[key].name, kind: 'sample', w, h, bitmap: src, origW: bw, origH: bh });
+  if (GL) { img.src = E.sourceFrom(src, w, h); setProxy(img); }
+  else { const c = smallCanvas(src, w, h, 320), x = c.getContext('2d', { willReadFrequently: true }); img.stats = computeStats(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height); }
+  const saved = store.get(sampleStore(key), null);
+  img.P = sanitizeRecipe(saved && saved.P ? saved.P : {});
+  if (saved && Array.isArray(saved.snaps)) img.snaps = saved.snaps.slice(0, 20).map(s => ({ name: String(s.name).slice(0, 40), P: sanitizeRecipe(s.P) }));
+  img.hist = [{ label: saved && saved.P ? 'Restored from last visit' : 'Opened', P: cloneP(img.P), t: Date.now() }]; img.hi = 0;
+  return img;
+}
+async function addSamples() {
+  const got = await Promise.all(SAMPLE_ORDER.filter(k => SAMPLE_JPG[k]).map(k => addSample(k).catch(e => { console.warn(e); return null; })));
+  for (const img of got) if (img) S.imgs.push(img);
+  return got.filter(Boolean).length;
+}
+function addDemo(key, lazy) {
+  const d = DEMO[key];
+  const img = makeImage({ key, name: d.name, kind: 'demo', w: d.w, h: d.h, full: false });
+  if (GL) { if (!lazy) demoPlaceholder(img, 200); }
+  else { img.bitmap = paintDemo2D(key, d.w / 2, d.h / 2); img.w = img.bitmap.width; img.h = img.bitmap.height; img.full = true; setProxy(img); }
+  const saved = store.get('img2.' + key, null);
+  img.P = sanitizeRecipe(saved && saved.P ? saved.P : DEMO_GRADE[key]);
+  if (saved && Array.isArray(saved.snaps)) img.snaps = saved.snaps.slice(0, 20).map(s => ({ name: String(s.name).slice(0, 40), P: sanitizeRecipe(s.P) }));
+  img.hist = [{ label: saved && saved.P ? 'Restored from last visit' : 'Opening grade', P: cloneP(img.P), t: Date.now() }]; img.hi = 0;
+  S.imgs.push(img); return img;
+}
+// Render the full-size version of a built-in photo, in strips, then swap it in.
+function upgradeDemo(img) {
+  if (!GL || img.full || img.upgrading) return;
+  img.upgrading = true;
+  const d = DEMO[img.key]; let w = d.w, h = d.h;
+  const est = img.cost * w * h;                       // ms, from the placeholder render
+  if (est > 7000) { const k = Math.max(Math.sqrt(7000 / est), 960 / Math.max(w, h)); w = Math.round(w * k / 2) * 2; h = Math.round(h * k / 2) * 2; }
+  const show = () => S.cur === img;
+  E.renderScene(img.key, d.fs, w, h, false, f => { if (show() && est > 400) busy(true, 'Rendering the full-size frame', f); }).then(src => {
+    E.freeTex(img.src.tex); img.src = src; img.trans = null; img.w = w; img.h = h; img.full = true; img.upgrading = false; setProxy(img);
+    if (show()) { busy(false); invalidate(0); queueLooks(); renderStrip(); }
+    queueThumb(img);
+  });
+}
+async function openFiles(files) {
+  let first = null, n = 0; files = [...files];
+  const many = files.length > 1;
+  for (let fi = 0; fi < files.length; fi++) {
+    const f = files[fi];
+    const isRaw = f && isRawName(f.name);
+    if (!f || !isRaw && !/^image\//.test(f.type || '') && !/\.(jpe?g|png|webp|gif|avif|bmp|heic|heif)$/i.test(f.name || '')) { toast('That file is not an image this browser can read'); continue; }
+    try {
+      busy(true, (many ? 'Importing ' + (fi + 1) + ' of ' + files.length : (isRaw ? 'Developing ' : 'Opening ') + (f.name || 'photo')), many ? (fi + 0.5) / files.length : 0.3);
+      const dec = await decodeOriginal(f, SRC_MAX, first ? { eightBit: true } : null); let bmp = dec.bmp;
+      const fsrc = GL && !first ? sourceOfDecoded(dec, SRC_MAX) : null;   // a RAW, developed in float on the GPU
+      let w = fsrc ? fsrc.w : bmp.width, h = fsrc ? fsrc.h : bmp.height, src = bmp, scaled = fsrc ? fsrc.scaled : false;
+      if (!fsrc && Math.max(w, h) > SRC_MAX) { const k = SRC_MAX / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, w, h); src = c; scaled = true; }
+      const name = (f.name || 'Pasted photo').replace(/\.[a-z0-9]+$/i, '');
+      const img = makeImage({ name, kind: 'user', w, h, bitmap: src, origW: dec.size ? dec.size[0] : bmp.width, origH: dec.size ? dec.size[1] : bmp.height });
+      if (dec.exif) img.exif = dec.exif; else if (/jpe?g$/i.test(f.type || '') || /\.jpe?g$/i.test(f.name || '')) { try { img.exif = readExif(await f.slice(0, 393216).arrayBuffer()); } catch (e) {} }
+
+      if (GL && !first) img.src = fsrc ? fsrc.src : E.sourceFrom(src, w, h);
+      if (GL && !first) setProxy(img); else { const c = smallCanvas(src, w, h, 320), x = c.getContext('2d', { willReadFrequently: true }); img.stats = computeStats(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height); }
+      img.hist = [{ label: 'Opened', P: cloneP(img.P), t: Date.now() }]; img.hi = 0;
+      await libAdd(img, f);
+      if (!first) { first = img; img.fresh = true; S.imgs.push(img); } else { if (img.bitmap && img.bitmap.close) img.bitmap.close(); img.bitmap = null; }
+      n++;
+      if (isRaw && dec.preview && !many) toast('Opened the camera\'s built-in preview of this RAW file: its sensor data could not be developed here', 4200);
+      else if (isRaw && !many) toast('Developed the ' + ((dec.exif && dec.exif.raw) || 'RAW') + ' file' + (dec.exif && dec.exif.model ? ' from the ' + [dec.exif.make, dec.exif.model].filter(Boolean).join(' ').replace(/^(\S+) \1/i, '$1') : '') + (scaled || dec.size && dec.size[0] > w ? ', working at ' + w + ' × ' + h : ''), 3200);
+      else if (scaled && !many) toast('Opened at ' + w + ' × ' + h + ' (working limit ' + SRC_MAX + ' px)', 3200);
+    } catch (e) { console.warn(e); toast('Could not decode ' + (f.name || 'that image')); }
+  }
+  busy(false); syncLibButton();
+  if (!first) return;
+  hideInvite(true);
+  if (many && libVisible()) { renderLibrary(); for (const i of S.lib) if (i.lib.stale) libQueue(i); toast(n + ' photos added to your library'); libTrimOpen(S.cur); return; }
+  libTrimOpen(first); selectImage(first); renderStrip(); store.set('lastPhoto', first.dbid);
+  if (many) toast(n + ' photos added to your library. Press the grid to see them all.', 3600);
+  else if (isPhone() && appEl.dataset.mode !== 'simple') setMobileTab('light');
+  openedHint(many ? 3600 : 0);
+  if (libVisible()) closeLibrary();
+}
+function closeImage(img, quiet) {
+  const i = S.imgs.indexOf(img); if (i < 0) return;
+  if (img.dbid) { const o = S.imgs[Math.max(0, i - 1)] === img ? S.imgs[i + 1] : S.imgs[Math.max(0, i - 1)]; if (S.cur === img && o) selectImage(o); if (S.cur !== img) libUnload(img); if (!quiet) renderStrip(); return; }
+  S.imgs.splice(i, 1); if (GL && img.src) E.freeTex(img.src.tex);
+  if (img.bitmap && img.bitmap.close) img.bitmap.close();
+  if (S.cur === img) selectImage(S.imgs[Math.max(0, i - 1)]);
+  if (!quiet) renderStrip();
+}
+function selectImage(img) {
+  if (!img) return;
+  endIntro(); demoPlaceholder(img);
+  if (S.tool !== 'view') setTool('view');
+  attachPhotoLooks(img);
+  S.cur = img; P = img.P; S.sel = P.masks.length ? 0 : -1; S.zoom = null; S.pan = [0, 0]; uploaded = [];
+  maskSeq = Math.max(maskSeq, ...P.masks.map(m => m.id + 1), 1);
+  syncAll(); renderStrip(); renderHistory(); renderSnaps(); invalidate(0); queueLooks();
+  if (img.kind === 'demo' && !img.full) upgradeDemo(img);
+  if (img.fresh) { img.fresh = false; lightUp(); }
+  S.scrub = null; S.textSel = -1; store.set('lastPhoto', img.dbid || null); if (S.cull) syncCullBadge();
+  ghostArm(); if (S.pointMask) { S.pointMask = null; } if (S.sample) showAsk(true);
+}
+
+// ---- render scheduling ----------------------------------------------------------------
+const STAGE0 = new Set(['ca', 'nr', 'nrColor', 'lensDist', 'lensVig', 'defringeP', 'defringeG']), STAGE2 = new Set(['vignette', 'vigMid', 'vigRound', 'vigFeather', 'grain', 'grainSize', 'grainRough', 'dust', 'scratches', 'leak', 'leakType', 'leakRot', 'leakMode', 'diffuse', 'glow', 'tilt', 'tiltPos', 'tiltWidth', 'tiltAngle', 'motion', 'motionAngle', 'fxSeed']);
+const stageFor = k => STAGE0.has(k) ? 0 : STAGE2.has(k) ? 2 : 1;
+function invalidate(stage) { dirtyStage = Math.min(dirtyStage, stage == null ? 1 : stage); schedule(); }
+function schedule() { if (!raf) raf = requestAnimationFrame(frame); }
+const viewSize = () => [viewEl.clientWidth, viewEl.clientHeight];
+function fullOut() { return outSize(S.cur, P.geo, cropMode()); }
+function framedLayout() { if (cropMode() || !S.cur) return null; const [ow, oh] = fullOut(); return frameLayout(ow, oh, P.frame); }
+function fitZoom() { const [vw, vh] = viewSize(), [ow, oh] = fullOut(), L = framedLayout(), W = L ? L.W : ow, H = L ? L.H : oh, pad = cropMode() ? (isPhone() ? 22 : 44) : L ? (isPhone() ? 14 : 34) : (isPhone() ? (appEl.dataset.mode === 'simple' ? 0 : 8) : 26); return Math.min((vw - pad * 2) / W, (vh - pad * 2) / H); }
+const curZoom = () => S.zoom == null ? fitZoom() : S.zoom;
+function viewRect() { // image rectangle in CSS px inside #view
+  const [vw, vh] = viewSize(), [ow, oh] = fullOut(), z = curZoom(), w = ow * z, h = oh * z, L = framedLayout();
+  // on a phone in Simple the top bar floats over the photo: a wide photo that has room is centred in the space below the bar
+  const oy = isPhone() && appEl.dataset.mode === 'simple' && S.zoom == null && vh - (L ? L.H * z : h) >= 56 ? 28 : 0;
+  if (L) { const W = L.W * z, H = L.H * z, x0 = (vw - W) / 2 + S.pan[0], y0 = (vh - H) / 2 + S.pan[1] + oy; return [Math.round(x0 + L.x * z), Math.round(y0 + L.y * z), w, h]; }
+  return [Math.round((vw - w) / 2 + S.pan[0]), Math.round((vh - h) / 2 + S.pan[1] + oy), w, h];
+}
+function clampPan() {
+  const [vw, vh] = viewSize(), [ow, oh] = fullOut(), z = curZoom(), mx = Math.max(0, (ow * z - vw) / 2 + 40), my = Math.max(0, (oh * z - vh) / 2 + 40);
+  S.pan[0] = clamp(S.pan[0], -mx, mx); S.pan[1] = clamp(S.pan[1], -my, my);
+}
+function previewSize() {
+  const [ow, oh] = fullOut(), full = Math.max(ow, oh), shown = full * curZoom() * DPR();
+  const fitShown = full * fitZoom() * DPR();
+  // three working sizes only, so zooming never thrashes the render targets: fit, proxy, full
+  let long = S.zoom == null || shown <= fitShown * 1.05 ? clamp(fitShown, 360, PROXY_MAX) : shown <= PROXY_MAX * 1.1 ? PROXY_MAX : full;
+  if (S.draft && long > PROXY_MAX) long = PROXY_MAX;
+  long = Math.min(full, Math.ceil(long / 16) * 16);
+  if (!S.cur.full) long = Math.min(long, Math.max(S.cur.src.w, S.cur.src.h) * 2);
+  const s = long / full; return [Math.max(8, Math.round(ow * s)), Math.max(8, Math.round(oh * s)), s];
+}
+function syncMasks(img, p) {
+  for (let i = 0; i < Math.min(MAXM, p.masks.length); i++) { const r = p.masks[i].raster; if (r && uploaded[i] !== r) { E.setMaskLayer(i, r); uploaded[i] = r; } }
+}
+// dehaze transmission: dark channel of the source against its airlight, refined by a guided filter so it
+// follows edges (the land under a hazy sky keeps its own, high transmission), at about 480 px
+function ensureTrans(img) {
+  if (!GL || !img.src || E.lost) return;
+  if (!img.trans) {
+    const long = 480, sc = long / Math.max(img.w, img.h), w = Math.max(16, Math.round(img.w * sc)), h = Math.max(16, Math.round(img.h * sc));
+    const px = E.readSource(img.src, w, h), n = w * h, A = (img.stats && img.stats.air) || [0.9, 0.9, 0.9];
+    const dk = new Float32Array(n), Y = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const r = toLin(px[i * 4] / 255), g = toLin(px[i * 4 + 1] / 255), b = toLin(px[i * 4 + 2] / 255); dk[i] = Math.min(r / A[0], g / A[1], b / A[2]); Y[i] = Math.sqrt(0.2126 * r + 0.7152 * g + 0.0722 * b); }
+    const R = 4, mn = new Float32Array(n), m2 = new Float32Array(n);   // min filter, separable
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = 9; for (let k = -R; k <= R; k++) v = Math.min(v, dk[y * w + clamp(x + k, 0, w - 1)]); mn[y * w + x] = v; }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = 9; for (let k = -R; k <= R; k++) v = Math.min(v, mn[clamp(y + k, 0, h - 1) * w + x]); m2[y * w + x] = 1 - 0.92 * clamp(v, 0, 1); }
+    const t = guided(Y, m2, w, h, 10, 0.0015), out = new Uint8Array(n);
+    for (let i = 0; i < n; i++) out[i] = Math.round(clamp(t[i], 0.05, 1) * 255);
+    img.trans = { k: ++transSeq, data: out, w, h };
+  }
+  const key = img.id + ':' + img.trans.k; if (E.transFor !== key) E.setTrans(img.trans.data, img.trans.w, img.trans.h, key);
+}
+let transSeq = 0;
+const needsTrans = p => p.dehaze !== 0 || p.masks.some(m => m.adj && m.adj.dehaze) || (lookById(p.look).adj || {}).dehaze;
+function renderWith(pipe, img, p, w, h, stage, o) {
+  if (GL && needsTrans(p)) ensureTrans(img);
+  const u = buildUniforms(img, p, o); const lut = buildLut(p, u._e); if (lut) E.setLut(lut);
+  E.render(pipe, img.src, u, w, h, stage, o.share); return u;
+}
+let lastPipeKey = '';
+function renderMain(stage) {
+  const img = S.cur; if (!img) return;
+  if (!GL) { render2D(); return; }
+  const [w, h, s] = previewSize();
+  const key = img.id + ':' + img.src.w + ':' + cropMode();
+  if (key !== lastPipeKey) { stage = 0; lastPipeKey = key; }
+  syncMasks(img, P);
+  const t0 = performance.now(), sel = (S.overlay && showOverlayNow()) || S.flash || S.glow || S.touchOv || S.paintOv ? S.sel : -1;
+  const sc = S.scrub, pa = sc ? Object.assign({}, P, { look: sc.a, lookAmt: sc.a === 'none' ? 0 : sc.amt }) : P;
+  renderWith(mainPipe, img, pa, w, h, stage, { full: cropMode(), sel, scale: s, seed: 0 });
+  if (sc && sc.b !== sc.a) renderWith(pipeB, img, Object.assign({}, P, { look: sc.b, lookAmt: sc.b === 'none' ? 0 : sc.amt }), w, h, 1, { full: cropMode(), sel, scale: s, seed: 0, share: mainPipe });
+  lastRenderMs = performance.now() - t0;
+}
+const showOverlayNow = () => S.sel >= 0 && (S.tool === 'brush' || S.tool === 'linear' || S.tool === 'radial' || S.tool === 'pick' || S.maskPanel);
+let viewGen = 0;
+function frame(ts) {
+  raf = 0; if (document.hidden || !S.cur) return;
+  const [vw, vh] = viewSize(), dpr = DPR();
+  const cw = Math.max(2, Math.round(vw * dpr)), ch = Math.max(2, Math.round(vh * dpr));
+  if (glc.width !== cw || glc.height !== ch) { glc.width = cw; glc.height = ch; ovc.width = cw; ovc.height = ch; dirtyStage = Math.min(dirtyStage, 2); if (GL && mainPipe.w) { const [w, h] = previewSize(); if (w !== mainPipe.w || h !== mainPipe.h) dirtyStage = 0; } }
+  let again = stepTweens(ts); const dt = clamp((ts - (frame.lt || ts)) / 1000, 0, 0.05); if (frame.lt && ts - frame.lt < 1500) S.frameMs = (S.frameMs || 16) * 0.7 + (ts - frame.lt) * 0.3; frame.lt = ts; // how long frames really take here
+  if (S.intro) again = stepIntro(ts) || again;
+  if (stepWipe(dt)) again = true; if (stepInertia(dt)) again = true;
+  const fx = stepFx(ts); if (fx.again) again = true; S.fxu = fx;
+  if (dirtyStage < 3) {
+    if (GL) { const [w, h] = previewSize(); if (w !== mainPipe.w || h !== mainPipe.h) dirtyStage = 0; }
+    const tr = performance.now(); S.fstat = { stage: dirtyStage }; renderMain(dirtyStage); viewGen++; dirtyStage = 3; scopeDirty = true; S.fstat.render = Math.round(performance.now() - tr);
+    // a slider drag that cannot keep up at full resolution drops to the proxy until release
+    if (S.dragging && GL && Math.max(mainPipe.w, mainPipe.h) > PROXY_MAX) { slowN = ts - lastFrameTs > 85 ? slowN + 1 : 0; if (slowN >= 3) { S.draft = true; slowN = 0; } }
+    lastFrameTs = ts;
+  } else if (thumbJobs.length) { const tt = performance.now(); runThumbJob(); again = true; S.fstat = { thumb: Math.round(performance.now() - tt) }; }
+  const tv = performance.now(); drawView(); drawOverlay(); drawDirect(); drawExtra(); S.fview = Math.round(performance.now() - tv);
+  if (S.wipe || S.touch || S.loupe || S.trail) again = true;
+  // the scope readback stalls the GPU pipeline, so it runs only while something on screen shows it (histogram, curve,
+  // a slider's drag histogram, a picker readout), and less often during a drag on a phone; anything else asks scopeFresh()
+  if (scopeDirty && scopeLive()) { const busy = S.dragging || tweens.length || S.scrub || S.wipe;
+    if (ts - lastScope > (busy && coarse ? 200 : 110)) { updateScope(); lastScope = ts; scopeDirty = false; } else again = true; }
+  if (again || thumbJobs.length) schedule();
+}
+function drawView() {
+  const r = viewRect(), [vw, vh] = viewSize();
+  const split = S.before && !S.wipe && (reduceMotion || !S.cur) ? 2 : S.splitOn && !S.before ? S.split : -1;
+  $('#lab-b').hidden = !(S.splitOn || S.before); $('#lab-a').hidden = !S.splitOn || S.before;
+  $('#lab-b').style.top = $('#lab-a').style.top = Math.max(12, r[1] + 10) + 'px';
+  if (S.splitOn && !S.before) { const sx = r[0] + r[2] * S.split; $('#lab-b').style.left = Math.max(12, r[0] + 10) + 'px'; $('#lab-a').style.right = Math.max(12, vw - r[0] - r[2] + 10) + 'px'; $('#lab-a').style.left = 'auto'; $('#lab-a').style.transform = 'none'; $('#lab-b').style.opacity = sx - r[0] < 70 ? 0 : 1; $('#lab-a').style.opacity = r[0] + r[2] - sx < 60 ? 0 : 1; }
+  else { $('#lab-b').style.left = Math.max(12, r[0] + 10) + 'px'; $('#lab-b').style.opacity = 1; }
+  if (!GL) { view2D(r, split); return; }
+  const z = curZoom() * DPR(), pz = mainPipe.w / fullOut()[0];
+  const pulse = 0.55 + 0.25 * Math.sin(performance.now() / 170), fxu = S.fxu || {};
+  const ov = fxu.glow ? -fxu.glow : S.touchOv ? pulse : S.paintOv ? 0.45 : (S.overlay && showOverlayNow()) || S.flash ? 1 : 0, ovCol = S.touchOv ? [1, 0.97, 0.9] : S.paintOv ? (S.paint.mode === 'light' ? [1, 0.82, 0.5] : [0.4, 0.55, 1]) : null;
+  const bk = fxu.breath || 1, rb = bk === 1 ? r : [r[0] - r[2] * (bk - 1) / 2, r[1] - r[3] * (bk - 1) / 2, r[2] * bk, r[3] * bk];
+  const ovMode = !ovCol && ov > 0 && S.overlay ? ({ bw: 1, edge: 2 })[S.ovMode] || 0 : 0;
+  const vo = { split, clip: S.clip === true ? 3 : S.clip || 0, overlay: ov, ovCol, ovMode, ovT: ovMode === 2 ? Math.round(performance.now() / 50) % 1000 / 20 : 0, proof: S.proof, nearest: z / pz > 2.5, minify: z / pz < 0.6, bg: appEl.dataset.theme === 'light' ? 0.42 : 0.062,
+    mixB: S.scrub && S.scrub.b !== S.scrub.a ? S.scrub.t : 0, pipeB, wipe: wipeUniform(), devIn: fxu.devIn, shim: fxu.shim };
+  // the GPU view pass is skipped when nothing it draws has changed (a tool switch or a panel change does not need it)
+  const vr4 = [rb[0] / vw, rb[1] / vh, rb[2] / vw, rb[3] / vh], vkey = JSON.stringify([vr4, glc.width, glc.height, viewGen, Object.assign({}, vo, { pipeB: 0 })]);
+  if (vkey !== drawView.key) { drawView.key = vkey; E.view(mainPipe, vr4, vo); }
+  if (vo.ovMode === 2 && !reduceMotion) { clearTimeout(drawView.ant); drawView.ant = setTimeout(schedule, 60); }   // the marching edge marches
+  const zt = S.zoom == null ? 'Fit' : Math.round(curZoom() * DPR() * 100) + '%'; const zv = $('#zoomv'); if (zv.textContent !== zt) zv.textContent = zt;
+}
+
+// ---- history ---------------------------------------------------------------------------
+function commit(label, key) {
+  const I = S.cur; if (!I) return;
+  const top = I.hist[I.hi], now = Date.now();
+  if (key && top && top.key === key && I.hi === I.hist.length - 1 && now - top.t < 1500) { top.P = cloneP(P); top.label = label; top.t = now; }
+  else { I.hist.length = I.hi + 1; I.hist.push({ label, P: cloneP(P), t: now, key }); if (I.hist.length > 80) I.hist.shift(); I.hi = I.hist.length - 1; }
+  afterChange();
+}
+function afterChange() { renderHistory(); persist(); queueThumb(S.cur); syncModDots(); if (!S.intro) hideInvite(true); dropReward(); syncCta(); }
+function dropReward() { const r = $('#reward'); if (r) r.remove(); }
+function setP(np) { const I = S.cur; I.P = P = np; S.sel = clamp(S.sel, P.masks.length ? 0 : -1, P.masks.length - 1); syncAll(); invalidate(0); }
+function goHist(i) { const I = S.cur; if (i < 0 || i >= I.hist.length || i === I.hi) return; cancelTweens(); I.hi = i; setP(cloneP(I.hist[i].P)); afterChange(); }
+const undo = () => { if (S.cur.hi > 0) { goHist(S.cur.hi - 1); toast('Undo: ' + S.cur.hist[S.cur.hi + 1].label, 1100); } };
+const redo = () => { if (S.cur.hi < S.cur.hist.length - 1) { goHist(S.cur.hi + 1); toast('Redo: ' + S.cur.hist[S.cur.hi].label, 1100); } };
+function persist() {
+  const I = S.cur; if (I && I.dbid) { libSave(I); libDirty(I); return; } if (!I || (I.kind !== 'demo' && I.kind !== 'sample')) return;
+  store.set(I.kind === 'sample' ? sampleStore(I.key) : 'img2.' + I.key, { P: recipeDiff(P), snaps: I.snaps.map(s => ({ name: s.name, P: recipeDiff(s.P) })) });
+}
+const fmtVal = (k, v) => { const d = rangeOf(k)[3]; const s = d ? v.toFixed(d) : String(Math.round(v)); return (v > 0 && rangeOf(k)[0] < 0 ? '+' : '') + s; };
+
+// ---- tweens: sliders that move by themselves (Auto, Claude, paste, looks) ----------------
+let tweens = [];
+function tweenTo(target, ms) { // target: partial recipe of numeric leaves; resolves when done
+  cancelTweens(true);
+  if (reduceMotion) ms = 0;
+  const items = [];
+  const walk = (dst, src, t) => { for (const k in t) { const v = t[k]; if (typeof v === 'number') { if (typeof src[k] === 'number' && src[k] !== v) items.push({ o: dst, k, a: src[k], b: v }); else dst[k] = v; } else if (v && typeof v === 'object' && !Array.isArray(v) && dst[k]) walk(dst[k], src[k], v); else if (Array.isArray(v) && Array.isArray(dst[k]) && dst[k].length === v.length && v.every(x => typeof x === 'number')) { v.forEach((x, i) => { if (dst[k][i] !== x) items.push({ o: dst[k], k: i, a: dst[k][i], b: x }); }); } else dst[k] = JSON.parse(JSON.stringify(v)); } };
+  walk(P, P, target);
+  return new Promise(res => {
+    if (!items.length || !ms) { for (const it of items) it.o[it.k] = it.b; syncAll(); invalidate(0); res(); return; }
+    tweens.push({ items, t0: 0, ms, res }); schedule();
+  });
+}
+function stepTweens(ts) {
+  if (!tweens.length) return false;
+  for (const tw of tweens) {
+    if (!tw.t0) tw.t0 = ts; const t = clamp((ts - tw.t0) / tw.ms, 0, 1), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    for (const it of tw.items) it.o[it.k] = t >= 1 ? it.b : it.a + (it.b - it.a) * e;
+    if (t >= 1) { tw.done = true; tw.res(); }
+  }
+  tweens = tweens.filter(t => !t.done); syncAll(); dirtyStage = 0; return tweens.length > 0;
+}
+function cancelTweens(finish) { for (const tw of tweens) { if (finish) for (const it of tw.items) it.o[it.k] = it.b; tw.res(); } tweens = []; }
+
+// ---- thumbnails (filmstrip and looks) through the same pipeline ---------------------------
+let thumbJobs = [];
+function queueThumb(img) { if (!img) return; thumbJobs = thumbJobs.filter(j => !(j.kind === 'strip' && j.img === img)); thumbJobs.push({ kind: 'strip', img }); schedule(); }
+function queueLooks() { thumbJobs = thumbJobs.filter(j => j.kind !== 'look'); for (const L of LOOKS) if (!L.legacy) thumbJobs.push({ kind: 'look', look: L.id }); schedule(); }
+function runThumbJob() {
+  const j = thumbJobs.shift(); if (!j) return;
+  const img = j.kind === 'strip' ? j.img : S.cur; if (!img || S.imgs.indexOf(img) < 0) return; if (GL && img.kind === 'demo') demoPlaceholder(img); if (GL ? !img.src : !img.bitmap) return;
+  let p = img.P, cv;
+  if (j.kind === 'look') { p = cloneP(P); p.look = j.look; p.lookAmt = LOOK_AMT0; cv = lookCanvas[j.look] || (lookCanvas[j.look] = el('canvas')); } else cv = img.thumb;
+  if (!cv) return;
+  const [ow, oh] = outSize(img, p.geo), long = j.kind === 'look' ? 168 : 180, s = long / Math.max(ow, oh), w = Math.max(8, Math.round(ow * s)), h = Math.max(8, Math.round(oh * s));
+  if (!GL) { const r = cpuRender(img, p, w, h, false); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } cv.getContext('2d').drawImage(r.after, 0, 0); return; }
+  if (img === S.cur) syncMasks(img, p);
+  renderWith(thumbPipe, img, p, w, h, 0, { scale: s, noRaster: img !== S.cur, sel: -1 });
+  const px = E.readFinal(thumbPipe);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const id = new ImageData(new Uint8ClampedArray(px.buffer), w, h); for (let i = 3; i < px.length; i += 4) px[i] = 255;
+  cv.getContext('2d').putImageData(id, 0, 0);
+  lutKey = ''; if (j.kind === 'look') lookThumbDone(j.look); else { inviteThumbs(); if (img === S.cur) refreshTemplateTiles(); }
+}
+
+// ---- scopes -------------------------------------------------------------------------------
+const scopeC = $('#scope-c'), scopeX = scopeC.getContext('2d');
+let scopeData = null, lumHist = new Float32Array(256);
+// does anything visible need the scope live right now: the histogram, a slider's drag histogram, a picker readout
+const shown = e => !!(e && e.offsetWidth && e.offsetHeight && !e.closest('[hidden]'));
+const scopeLive = () => { const inv = $('#invite'); if (inv && !inv.hidden) return false;
+  return shown($('#scope')) || shown($('#curve')) || !!document.querySelector('.sl.drag .shist') || !!S.touch || S.tool === 'pick' || S.tool === 'wb'; };
+function scopeFresh() { if (scopeDirty && S.cur && (!GL || mainPipe.fin)) { updateScope(); scopeDirty = false; } return scopeData; }
+// when the histogram or the curve comes into view, bring it up to date
+if (window.IntersectionObserver) { const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) schedule(); }); requestAnimationFrame(() => ['#scope', '#curve'].forEach(q => { const e = $(q); if (e) io.observe(e); })); }
+function updateScope() {
+  let d;
+  if (GL) { if (!mainPipe.fin) return; d = E.readSmall(mainPipe); } else d = small2D();
+  if (!d) return; scopeData = d;
+  const { px, w, h } = d, W = scopeC.width, H = scopeC.height;
+  scopeX.globalCompositeOperation = 'source-over'; scopeX.fillStyle = '#0a0a0a'; scopeX.fillRect(0, 0, W, H);
+  scopeX.strokeStyle = '#1e1e1e'; scopeX.lineWidth = 1; scopeX.beginPath(); for (let i = 1; i < 4; i++) { scopeX.moveTo(Math.round(W * i / 4) + .5, 0); scopeX.lineTo(Math.round(W * i / 4) + .5, H); } scopeX.stroke();
+  const hr = new Uint32Array(256), hg = new Uint32Array(256), hb = new Uint32Array(256), hl = new Uint32Array(256); let cl = 0, chh = 0, n = 0;
+  for (let i = 0; i < px.length; i += 4) { const r = px[i], g = px[i + 1], b = px[i + 2]; hr[r]++; hg[g]++; hb[b]++; hl[(r * 54 + g * 183 + b * 19) >> 8]++; n++; if (r >= 254 || g >= 254 || b >= 254) chh++; if (r <= 1 && g <= 1 && b <= 1) cl++; }
+  for (let i = 0; i < 256; i++) lumHist[i] = hl[i];
+  $('#clip-l').classList.toggle('hot', cl / n > 0.002); $('#clip-h').classList.toggle('hot', chh / n > 0.002); { const c = S.clip === true ? 3 : S.clip || 0; $('#clip-l').classList.toggle('on', !!(c & 2)); $('#clip-h').classList.toggle('on', !!(c & 1)); }
+  if (S.scope === 'hist') {
+    let mx = 1; for (let i = 2; i < 254; i++) mx = Math.max(mx, hr[i], hg[i], hb[i]); mx *= 1.08;
+    scopeX.globalCompositeOperation = 'lighter';
+    const drawH = (hh, col) => { scopeX.fillStyle = col; scopeX.beginPath(); scopeX.moveTo(0, H); for (let i = 0; i < 256; i++) scopeX.lineTo(i / 255 * W, H - Math.min(1, Math.sqrt(hh[i] / mx)) * (H - 6)); scopeX.lineTo(W, H); scopeX.fill(); };
+    drawH(hr, 'rgb(128,52,48)'); drawH(hg, 'rgb(46,110,58)'); drawH(hb, 'rgb(50,70,138)');
+    scopeX.globalCompositeOperation = 'source-over'; scopeX.strokeStyle = 'rgba(255,255,255,.55)'; scopeX.lineWidth = 1.5; scopeX.beginPath();
+    for (let i = 0; i < 256; i++) { const y = H - Math.min(1, Math.sqrt(hl[i] / mx)) * (H - 6); i ? scopeX.lineTo(i / 255 * W, y) : scopeX.moveTo(0, y); } scopeX.stroke();
+  } else {
+    const WW = 300, HH = 112; if (!updateScope.id) { updateScope.id = new ImageData(WW, HH); updateScope.acc = new Uint16Array(WW * HH * 3); updateScope.cv = document.createElement('canvas'); updateScope.cv.width = WW; updateScope.cv.height = HH; }
+    const acc = updateScope.acc, id = updateScope.id; acc.fill(0);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, cx = (x * WW / w) | 0;
+      for (let c = 0; c < 3; c++) { const yy = HH - 1 - ((px[i + c] * (HH - 1) / 255) | 0); acc[(yy * WW + cx) * 3 + c]++; } }
+    const k = 255 / Math.max(6, h * 0.11);
+    for (let i = 0; i < WW * HH; i++) { id.data[i * 4] = Math.min(255, 12 + acc[i * 3] * k); id.data[i * 4 + 1] = Math.min(255, 12 + acc[i * 3 + 1] * k); id.data[i * 4 + 2] = Math.min(255, 12 + acc[i * 3 + 2] * k); id.data[i * 4 + 3] = 255; }
+    updateScope.cv.getContext('2d').putImageData(id, 0, 0); scopeX.imageSmoothingEnabled = true; scopeX.drawImage(updateScope.cv, 0, 0, W, H);
+    scopeX.strokeStyle = 'rgba(255,255,255,.12)'; scopeX.beginPath(); for (const v of [0.25, 0.5, 0.75]) { scopeX.moveTo(0, Math.round(H * v) + .5); scopeX.lineTo(W, Math.round(H * v) + .5); } scopeX.stroke();
+  }
+  if (typeof drawCurve === 'function') drawCurve();
+}
+// RGB under the pointer, from the scope's downsampled frame
+function readoutAt(u, v) {
+  const sp = $('#scope-rd').querySelectorAll('b');
+  if (u != null) scopeFresh();
+  if (!scopeData || u == null || u < 0 || u > 1 || v < 0 || v > 1) { sp.forEach(b => b.textContent = '--'); readoutExtra(null); return null; }
+  const { px, w, h } = scopeData, i = (clamp(Math.floor(v * h), 0, h - 1) * w + clamp(Math.floor(u * w), 0, w - 1)) * 4;
+  sp[0].textContent = (px[i] / 2.55).toFixed(0); sp[1].textContent = (px[i + 1] / 2.55).toFixed(0); sp[2].textContent = (px[i + 2] / 2.55).toFixed(0); readoutExtra(px[i], px[i + 1], px[i + 2]);
+  return [px[i], px[i + 1], px[i + 2]];
+}
+
+// ---- hint line ------------------------------------------------------------------------------
+// one first hint for every way a photo arrives: single open, multi-import, the end of the intro
+function openedHint(delay) { setTimeout(() => { if (appEl.dataset.mode === 'simple') { hint(store.get('nudged', false) ? null : 'Swipe for looks', 2600); nudgeStrip(); } else hint('Drag any slider. Fix it with Auto.', 3600); }, delay || 0); }
+function hint(msg, ms) { const h = $('#hint'); if (!msg) { h.hidden = true; return; } h.textContent = msg; h.hidden = false; h.style.opacity = 1; clearTimeout(hint.t); if (ms) hint.t = setTimeout(() => { h.style.opacity = 0; setTimeout(() => { h.hidden = true; }, 300); }, ms); }
+
+// ---- intro: the before/after wipe sweeps once ---------------------------------------------------
+function startIntro() { S.intro = { t0: 0 }; S.splitOn = true; S.split = 1; $('#b-split').classList.add('on'); syncCta(); schedule(); }
+function stepIntro(ts) {
+  const I = S.intro; if (!I.t0) I.t0 = ts; const t = (ts - I.t0) / 1000;
+  const ease = x => x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+  if (reduceMotion) { S.split = 0.5; if (t > 4) endIntro(); return true; }
+  if (S.cur && S.cur.upgrading && t < 12) { I.t0 = ts; S.split = 1; return true; }   // hold on the raw until the full-size render is in
+  if (t < 1.3) S.split = 1; else if (t < 4.7) S.split = lerp(1, 0, ease((t - 1.3) / 3.4)); else { endIntro(); return false; }
+  return true;
+}
+function endIntro() { if (!S.intro) return; S.intro = null; S.splitOn = false; $('#b-split').classList.remove('on'); syncCta(); openedHint(0); schedule(); }
+// ============================================================================
+// The library: every photo you open is kept on this device (IndexedDB: the
+// original file, its recipe, its ratings and two small thumbnails). Nothing is
+// uploaded. When IndexedDB is missing or full, the library keeps working in
+// memory for this visit and says so.
+// ============================================================================
+const LAST_PHOTO = store.get('lastPhoto', null);   // read before boot selects a built-in photo
+const LIB = { db: null, full: false, memRecs: new Map(), memBlobs: new Map(), memLooks: new Map(), memFolders: new Map(), note: '', ready: null, saveT: new Map(), jobs: [], pumping: false };
+S.lib = [];
+const LABELS = [['', 'None'], ['red', '#d8584c'], ['amber', '#d9a441'], ['green', '#5fae6a'], ['blue', '#5a8fe0'], ['purple', '#9d74d6']];
+const labelCol = id => (LABELS.find(l => l[0] === id) || LABELS[0])[1];
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+function libOpenDB() {
+  return new Promise(res => {
+    let r, done = false, fresh = false; const fin = v => { if (!done) { done = true; res(v); } };
+    try { r = indexedDB.open(STORE_SLUG + '-library', 3); } catch (e) { fin(null); return; }
+    r.onupgradeneeded = e => { fresh = !e.oldVersion; const d = r.result; if (!d.objectStoreNames.contains('photos')) d.createObjectStore('photos', { keyPath: 'id' }); if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs'); if (!d.objectStoreNames.contains('looks')) d.createObjectStore('looks', { keyPath: 'id' }); if (!d.objectStoreNames.contains('folders')) d.createObjectStore('folders', { keyPath: 'id' }); };
+    r.onsuccess = () => { const db = r.result; if (!fresh) { fin(db); return; } libMigrate(db).then(() => fin(db), () => fin(db)); };
+    r.onerror = () => fin(null); r.onblocked = () => fin(null);
+    setTimeout(() => fin(null), 8000);
+  });
+}
+// a library made under the old name: copy its photos and originals into the new database once, so a returning viewer keeps everything.
+// The old database is opened without being created (an upgrade from version 0 is aborted) and is left in place.
+function libMigrate(db) {
+  return new Promise(res => {
+    let o; try { o = indexedDB.open(OLD_SLUG + '-library'); } catch (e) { res(0); return; }
+    o.onupgradeneeded = () => { try { o.transaction.abort(); } catch (e) {} };
+    o.onerror = () => res(0); o.onblocked = () => res(0);
+    o.onsuccess = () => {
+      const od = o.result; const names = ['photos', 'blobs'].filter(n => od.objectStoreNames.contains(n));
+      if (!names.length) { od.close(); res(0); return; }
+      const rt = od.transaction(names, 'readonly'), got = {};
+      for (const nm of names) { const st = rt.objectStore(nm); got[nm] = {}; st.getAll().onsuccess = ev => { got[nm].v = ev.target.result; }; st.getAllKeys().onsuccess = ev => { got[nm].k = ev.target.result; }; }
+      rt.onerror = rt.onabort = () => { od.close(); res(0); };
+      rt.oncomplete = () => { od.close(); let n = 0;
+        try { const wt = db.transaction(names, 'readwrite');
+          for (const nm of names) { const dst = wt.objectStore(nm), g = got[nm]; (g.v || []).forEach((v, i) => { nm === 'photos' ? dst.put(v) : dst.put(v, g.k[i]); n++; }); }
+          wt.oncomplete = () => { __last.libMigrated = n; res(n); }; wt.onerror = wt.onabort = () => res(0); } catch (e) { res(0); } };
+    };
+  });
+}
+function libTx(store, mode, fn) {
+  return new Promise((res, rej) => {
+    let out; try { const tx = LIB.db.transaction(store, mode), rq = fn(tx.objectStore(store)); if (rq) rq.onsuccess = () => { out = rq.result; }; tx.oncomplete = () => res(out); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('aborted')); }
+    catch (e) { rej(e); }
+  });
+}
+function libFail(e) {
+  if (LIB.full) return; LIB.full = true;
+  const quota = e && (e.name === 'QuotaExceededError' || /quota/i.test(String(e.message || '')));
+  LIB.note = quota ? 'Storage for this page is full: new photos and edits are kept until you close the page. Delete a few photos to make room.' : 'This browser is not letting the page store photos: they are kept until you close the page.';
+  toast(LIB.note, 5200); syncLibNote();
+}
+const memOf = store => store === 'blobs' ? LIB.memBlobs : store === 'looks' ? LIB.memLooks : store === 'folders' ? LIB.memFolders : LIB.memRecs;
+async function dbPut(store, val, key) {
+  if (LIB.db && !LIB.full) { try { await libTx(store, 'readwrite', st => key == null ? st.put(val) : st.put(val, key)); return true; } catch (e) { console.warn('library write', e); libFail(e); } }
+  memOf(store).set(key == null ? val.id : key, val); return false;
+}
+async function dbGet(store, key) {
+  const m = memOf(store); if (m.has(key)) return m.get(key);
+  if (!LIB.db) return null; try { return await libTx(store, 'readonly', st => st.get(key)); } catch (e) { return null; }
+}
+async function dbDel(store, key) { memOf(store).delete(key); if (!LIB.db) return; try { await libTx(store, 'readwrite', st => st.delete(key)); } catch (e) {} }
+async function dbAll() { if (!LIB.db) return []; try { return await libTx('photos', 'readonly', st => st.getAll()); } catch (e) { return []; } }
+async function libUsage() { try { const e = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; return e && e.quota ? e : null; } catch (e) { return null; } }
+
+// ---- records ---------------------------------------------------------------------------------------
+function libMeta(o) { return Object.assign({ rating: 0, flag: 0, label: '', albums: [], added: Date.now(), blob: null, vcOf: null, thumb: null, thumb0: null, stale: true, url: null, url0: null }, o); }
+function recOf(img) {
+  const m = img.lib;
+  return { id: img.dbid, name: img.name, w: img.w, h: img.h, origW: img.origW || img.w, origH: img.origH || img.h, exif: img.exif || null, stats: img.stats || null,
+    rating: m.rating, flag: m.flag, label: m.label, albums: m.albums.slice(0, 20), added: m.added, blob: m.blob, vcOf: m.vcOf, thumb: m.thumb, thumb0: m.thumb0,
+    fsrc: m.fsrc || null, missing: !!m.missing, P: cloneP(img.P), snaps: img.snaps.map(s => ({ name: s.name, P: cloneP(s.P) })), v: 3 };
+}
+function restoreP(raw) { const p = sanitizeRecipe(raw); if (raw && Array.isArray(raw.masks) && raw.masks.length === p.masks.length) raw.masks.forEach((m, i) => { if (m && m.raster instanceof Uint8Array && m.raster.length === MASK_RES * MASK_RES) p.masks[i].raster = m.raster; }); return p; }
+function imgFromRec(r) {
+  const img = makeImage({ name: String(r.name || 'Photo').slice(0, 80), kind: 'user', w: r.w, h: r.h, origW: r.origW, origH: r.origH, exif: r.exif, stats: r.stats });
+  img.dbid = r.id; img.P = restoreP(r.P); img.snaps = Array.isArray(r.snaps) ? r.snaps.slice(0, 20).map(s => ({ name: String(s.name).slice(0, 40), P: restoreP(s.P) })) : [];
+  img.hist = [{ label: 'From your library', P: cloneP(img.P), t: Date.now() }]; img.hi = 0;
+  img.lib = libMeta({ rating: clamp(r.rating | 0, 0, 5), flag: clamp(r.flag | 0, -1, 1), label: LABELS.some(l => l[0] === r.label) ? r.label : '', albums: Array.isArray(r.albums) ? r.albums.map(String) : [], added: r.added || Date.now(), blob: r.fsrc ? null : (r.blob || r.id), fsrc: r.fsrc && typeof r.fsrc.root === 'string' && typeof r.fsrc.path === 'string' ? { root: r.fsrc.root, path: r.fsrc.path } : null, missing: !!r.missing, pending: !!r.fsrc && !r.thumb0, vcOf: r.vcOf || null, thumb: r.thumb || null, thumb0: r.thumb0 || null, stale: !r.thumb });
+  return img;
+}
+function libSave(img, now) {
+  if (!img || !img.dbid) return;
+  clearTimeout(LIB.saveT.get(img.dbid));
+  const go = () => { LIB.saveT.delete(img.dbid); if (img.lib.fsrc) sidecarQueue(img); return dbPut('photos', recOf(img)); };
+  if (now) return go(); LIB.saveT.set(img.dbid, setTimeout(go, 600));
+}
+const smallCanvas = (src, sw, sh, long) => { const s = long / Math.max(sw, sh), c = document.createElement('canvas'); c.width = Math.max(8, Math.round(sw * s)); c.height = Math.max(8, Math.round(sh * s)); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c; };
+const blobOf = (cv, q) => new Promise(res => { try { cv.toBlob(b => res(b), 'image/jpeg', q || 0.86); } catch (e) { res(null); } });
+
+// called by openFiles for every new photo: store the original and make it a library record
+async function libAdd(img, file) {
+  img.dbid = uid(); img.lib = libMeta({ blob: img.dbid });
+  const t0 = smallCanvas(img.bitmap, img.w, img.h, 360); img.lib.thumb0 = await blobOf(t0, 0.84);
+  await dbPut('blobs', file, img.dbid);
+  S.lib.unshift(img); await libSave(img, true); libDirty(img);
+}
+// decode the stored original back into a working image
+async function libLoad(img) {
+  if (img.src || img.bitmap) return true;
+  const blob = await libOriginal(img); if (!blob) { if (!img.lib.fsrc) toast('The original of ' + img.name + ' is missing from this device'); return false; }
+  try {
+    const dec = await decodeOriginal(blob, SRC_MAX), bmp = dec.bmp, fsrc = GL ? sourceOfDecoded(dec, SRC_MAX) : null;
+    if (fsrc) { img.w = fsrc.w; img.h = fsrc.h; img.bitmap = bmp; img.src = fsrc.src; img.trans = null; setProxy(img); return true; }
+    let w = bmp.width, h = bmp.height, src = bmp;
+    if (Math.max(w, h) > SRC_MAX) { const k = SRC_MAX / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); src = smallCanvas(bmp, bmp.width, bmp.height, Math.max(w, h)); }
+    img.w = w; img.h = h; img.bitmap = src; if (GL) img.src = E.sourceFrom(src, w, h); img.trans = null; setProxy(img); return true;
+  } catch (e) { console.warn(e); toast('Could not decode ' + img.name); return false; }
+}
+function libUnload(img) {
+  const i = S.imgs.indexOf(img); if (i >= 0) S.imgs.splice(i, 1);
+  if (GL && img.src) E.freeTex(img.src.tex); if (img.bitmap && img.bitmap.close) img.bitmap.close();
+  img.src = null; img.bitmap = null; img.proxy = null;
+}
+// keep at most five of your photos decoded at once (the filmstrip); the rest wait in the library
+function libTrimOpen(keep) { const open = S.imgs.filter(i => i.kind === 'user' && i !== keep && i !== S.cur); while (open.length > 4) libUnload(open.shift()); }
+async function libOpen(img) {
+  if (!img) return; if (S.cur === img) { closeLibrary(); return; }
+  busy(true, 'Opening ' + img.name, 0.4); const ok = await libLoad(img); busy(false); if (!ok) return;
+  if (S.imgs.indexOf(img) < 0) S.imgs.push(img);
+  libTrimOpen(img); closeLibrary(); selectImage(img); renderStrip(); store.set('lastPhoto', img.dbid);
+}
+// boot: read the library, reopen the photo you were last editing
+async function libBoot() {
+  LIB.db = await libOpenDB();
+  if (!LIB.db) { LIB.note = 'This browser is not letting the page store photos: they are kept until you close the page.'; }
+  const recs = (await dbAll()).filter(r => r && r.id && r.w && r.h).sort((a, b) => (b.added || 0) - (a.added || 0));
+  for (const r of recs) { try { S.lib.push(imgFromRec(r)); } catch (e) { console.warn('skipped a damaged record', e); } }
+  try { await loadSavedLooks(); } catch (e) { console.warn('saved looks', e); }
+  try { await loadFolders(); } catch (e) { console.warn('folders', e); }
+  syncLibNote(); syncLibButton();
+  const last = LAST_PHOTO, img = last && S.lib.find(i => i.dbid === last);
+  if (img && !location.hash) { hideInvite(true); await libOpen(img); }
+  return S.lib.length;
+}
+function libDirty(img) { if (!img || !img.lib) return; img.lib.stale = true; if (LIB.el && !LIB.el.hidden) libQueue(img); }
+
+// ---- grid thumbnails: rendered through the same pipeline, from the stored small original when the photo is not open ----
+function libQueue(img) { if (LIB.jobs.indexOf(img) < 0) LIB.jobs.push(img); libPump(); }
+function libPump() {
+  if (LIB.pumping) return; LIB.pumping = true;
+  const step = async () => {
+    const img = LIB.jobs.shift(); if (!img) { LIB.pumping = false; return; }
+    try { await libRenderThumb(img); } catch (e) { console.warn('thumb', e); }
+    requestAnimationFrame(() => setTimeout(step, 0));
+  };
+  requestAnimationFrame(step);
+}
+// any library photo through the pipeline with any recipe, at a small size (thumbnails, set previews)
+async function libCanvas(img, p, long) {
+  const [ow, oh] = outSize(img, p.geo), s = long / Math.max(ow, oh), w = Math.max(8, Math.round(ow * s)), h = Math.max(8, Math.round(oh * s));
+  let cv = null, tmp = null;
+  if (GL) {
+    let src = img.src;
+    if (!src) { if (!img.lib.thumb0) return null; const b = await createImageBitmap(img.lib.thumb0); src = tmp = E.sourceFrom(b, b.width, b.height); b.close && b.close(); }
+    const proxy = { w: img.w, h: img.h, src, stats: img.stats };
+    renderWith(thumbPipe, img === S.cur ? img : proxy, p, w, h, 0, { scale: s, noRaster: img !== S.cur, sel: -1, seed: 0 });
+    const px = E.readFinal(thumbPipe); for (let i = 3; i < px.length; i += 4) px[i] = 255;
+    cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0);
+    if (tmp) E.freeTex(tmp.tex); lutKey = ''; invalidate(1);
+  } else if (img.bitmap) { cv = cpuRender(img, p, w, h, false).after; }
+  else if (img.lib.thumb0) { const b = await createImageBitmap(img.lib.thumb0); cv = smallCanvas(b, b.width, b.height, long); }
+  return cv;
+}
+async function libRenderThumb(img) {
+  if (!img.lib || S.lib.indexOf(img) < 0) return;
+  const cv = await libCanvas(img, img.P, 360);

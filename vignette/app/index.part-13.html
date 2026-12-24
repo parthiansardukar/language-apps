@@ -1,0 +1,569 @@
+function pasteSettings(groups) {
+  if (!S.clipP) { toast('Nothing copied yet'); return; }
+  if (Array.isArray(groups)) return pasteGroups(groups);
+  const on = new Set(S.clipGroups || CLIP_DEFAULT), b = el('div');
+  b.append(el('p', 'note', 'Paste these groups' + (S.clipFrom ? ' from ' + S.clipFrom : '') + ' onto ' + (S.cur ? S.cur.name : 'this photo') + '. One undo step.'), groupList(on, recipeDiff(S.clipP), S.clipGroups));
+  const ft = el('div', 'ft'), go = el('button', 'btn pri', 'Paste'); go.type = 'button'; go.id = 'paste-go'; ft.appendChild(go);
+  go.onclick = () => { const g = [...on]; S.clipGroups = g; closeDialog(); pasteGroups(g, 'Paste edits'); };
+  openDialog('Paste edits', b, ft); go.focus();
+}
+
+// ---- reset, delete, and the same on many photos from the library ------------------------------------------------
+// has this photo been touched at all? (develop, crop, masks, heal spots, frame, text)
+function edited(img) { const p = img === S.cur ? P : img.P; return !!p && (Object.keys(recipeDiff(p)).length > 0 || p.masks.length > 0 || (p.spots || []).length > 0); }
+// back to the photo as it came in: one undo step, so Undo brings everything back
+function resetEdits() {
+  if (!S.cur) return; if (!edited(S.cur)) { toast('No edits on this photo yet'); return; }
+  cancelTweens(); setP(newP()); S.cropManual = false; S.textSel = -1; commit('Reset edits'); toast('Edits reset. Undo brings them back.', 2600);
+}
+// a library photo is deleted from this device after a confirmation; a sample is just taken out of the strip
+function deletePhoto(img) {
+  img = img || S.cur; if (!img) return;
+  if (img.dbid && S.lib.indexOf(img) >= 0) { libDeleteDialog([img]); return; }
+  if (S.imgs.length < 2) { toast('This is the only photo open'); return; }
+  closeImage(img); toast('Removed ' + img.name + ' from this session');
+}
+function pasteMany(list) {
+  if (!S.clipP) { toast('Nothing copied yet'); return; } if (!list.length) return;
+  const on = new Set(S.clipGroups || CLIP_DEFAULT), b = el('div');
+  b.append(el('p', 'note', 'Paste these groups' + (S.clipFrom ? ' from ' + S.clipFrom : '') + ' onto ' + (list.length === 1 ? list[0].name : list.length + ' photos') + '. Each photo keeps its own history, so Undo on a photo takes its paste back.'), groupList(on, recipeDiff(S.clipP), S.clipGroups));
+  const ft = el('div', 'ft'), go = el('button', 'btn pri', list.length === 1 ? 'Paste' : 'Paste onto ' + list.length); go.type = 'button'; go.id = 'lib-paste-go'; ft.appendChild(go);
+  go.onclick = () => { const g = [...on]; S.clipGroups = g; const n = applySync({ P: S.clipP, name: S.clipFrom || 'copied edits' }, list, g, 'Paste edits'); closeDialog(); renderLibrary(); toast('Pasted onto ' + n + (n === 1 ? ' photo' : ' photos')); };
+  openDialog('Paste edits', b, ft); go.focus();
+}
+function resetMany(list) {
+  const todo = list.filter(edited); if (!todo.length) { toast(list.length === 1 ? 'No edits on this photo yet' : 'No edits on these photos yet'); return; }
+  const b = el('div'); b.appendChild(el('p', 'note', 'Put ' + (todo.length === 1 ? todo[0].name : todo.length + ' photos') + ' back the way ' + (todo.length === 1 ? 'it' : 'they') + ' came in: develop, crop, masks, heal spots, frame and text. Each photo keeps its history, so Undo on a photo brings its edits back.'));
+  const ft = el('div', 'ft'), go = el('button', 'btn pri', 'Reset ' + (todo.length === 1 ? 'edits' : todo.length + ' photos')); go.type = 'button'; go.id = 'lib-reset-go'; ft.appendChild(go);
+  go.onclick = () => { for (const img of todo) { if (img === S.cur) { cancelTweens(); setP(newP()); S.cropManual = false; commit('Reset edits'); } else { img.P = newP(); img.hist.push({ label: 'Reset edits', P: cloneP(img.P), t: Date.now() }); img.hi = img.hist.length - 1; } libSave(img); libDirty(img); } closeDialog(); renderLibrary(); toast('Reset ' + todo.length + (todo.length === 1 ? ' photo' : ' photos')); };
+  openDialog('Reset edits?', b, ft); go.focus();
+}
+
+// ---- the ⋯ on a filmstrip thumbnail or a library tile: the same edit actions for that one photo ----------------
+function photoMenu(img, anchor) {
+  const old = $('#menu'); const again = old && old._img === img; if (old) old.remove(); if (again || !img) return;
+  const m = el('div'); m.id = 'menu'; m.classList.add('pmenu'); m._img = img; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', img.name);
+  const it = (ic, label, fn, id, off) => { const b = el('button'); b.type = 'button'; b.id = id; b.setAttribute('role', 'menuitem'); b.append(icon(ic), el('span', null, label)); if (off) b.disabled = true; b.onclick = e => { e.stopPropagation(); m.remove(); fn(); }; m.appendChild(b); return b; };
+  m.appendChild(el('div', 'mhead', img.name));
+  const isCur = img === S.cur, inLib = !!img.dbid && S.lib.indexOf(img) >= 0;
+  if (!isCur) it('open', 'Open', () => inLib ? libOpen(img) : openImg(img), 'pm-open');
+  it('copy', 'Copy edits', () => copySettings(null, img), 'pm-copy');
+  it('paste', 'Paste edits', () => isCur ? pasteSettings() : pasteMany([img]), 'pm-paste', !S.clipP);
+  it('reset', 'Reset edits', () => isCur ? resetEdits() : resetMany([img]), 'pm-reset', !edited(img));
+  m.appendChild(el('div', 'msep'));
+  it('trash', inLib ? 'Delete photo' : 'Remove photo', () => deletePhoto(img), 'pm-del', !inLib && S.imgs.length < 2).classList.add('danger');
+  m.style.position = 'fixed'; m.style.visibility = 'hidden'; appEl.appendChild(m);
+  const a = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, W = innerWidth, H = innerHeight;
+  let x = Math.min(Math.max(8, a.right - w), W - w - 8), y = a.bottom + 6; if (y + h > H - 8) y = Math.max(8, a.top - h - 6);
+  m.style.left = x + 'px'; m.style.top = y + 'px'; m.style.right = 'auto'; m.style.visibility = '';
+  m.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); m.remove(); anchor.focus(); } });
+  const f = m.querySelector('button:not(:disabled)'); if (f) f.focus({ preventScroll: true });
+}
+// the ⋯ button itself; pointer events stop here so a long press or a tile tap underneath does not fire
+function moreBtn(img, cls) {
+  const b = el('button', cls); b.type = 'button'; b.appendChild(icon('more')); b.setAttribute('aria-label', 'More for ' + img.name); b.setAttribute('aria-haspopup', 'menu');
+  b.addEventListener('pointerdown', e => e.stopPropagation()); b.addEventListener('pointerup', e => e.stopPropagation());
+  b.onclick = e => { e.stopPropagation(); e.preventDefault(); photoMenu(img, b); }; b.onkeydown = e => e.stopPropagation();
+  return b;
+}
+
+// ---- the shortcuts sheet, grouped ------------------------------------------------------------------------------
+function openKeys() {
+  const b = el('div', 'keysheet');
+  const G = [
+    ['Anywhere', [[MODK + ' K', 'Command palette: every action'], ['?', 'This sheet'], ['/', 'Open or close Claude'], ['G', 'Library'], ['Esc', 'Close, cancel, back']]],
+    ['Compare', [['Space', 'Before / after (tap toggles, hold peeks)'], ['\\', 'Hold to peek at the original'], ['Y', 'Before / after split'], ['J', 'Clipping warnings'], ['Z', 'Fit or 100%'], [MODK + ' 0  ' + MODK + ' 1', 'Fit, 100%'], ['H', 'Hold and drag to pan; tap: histogram or waveform']]],
+    ['Tools (Pro)', [['V', 'Move and zoom'], ['R', 'Crop and straighten'], ['W', 'White balance picker'], ['K', 'Brush mask (K is Claude in Simple)'], ['M  Shift M', 'Linear, radial gradient'], ['T', 'Touch to adjust'], ['B', 'Paint light and shadow'], ['[  ]', 'Brush size'], ['X', 'Brush erase'], ['O', 'Mask overlay']]],
+    ['Edit', [['A', 'Auto tone'], [MODK + ' Z', 'Undo'], [MODK + ' Shift Z', 'Redo'], [MODK + ' Shift C', 'Copy edits, by group'], [MODK + ' Shift V', 'Paste edits, by group'], ['E', 'Export']]],
+    ['Sliders', [['Tab', 'Move between sliders'], ['← →', 'Step'], ['Shift ← →', 'Five steps'], ['Alt ← →', 'Finest step'], ['Page Up  Page Down', 'Ten steps'], ['Home', 'Back to the default'], ['Enter or a digit', 'Type a value'], ['Double-click', 'Reset']]],
+    ['Rate and cull', [['C', 'Cull: one photo at a time'], ['0 – 5', 'Stars'], ['P  X  U', 'Pick, reject, clear'], ['6 – 9', 'Colour label'], ['N', 'Auto-advance'], ['← →', 'Previous, next photo']]]
+  ];
+  for (const [title, rows] of G) {
+    const sec = el('section', 'ks'); sec.appendChild(el('h3', null, title)); const g = el('div', 'keys');
+    for (const [k, t] of rows) { const kc = el('span'); k.split('  ').forEach((s, i) => { if (i) kc.appendChild(document.createTextNode(' ')); s.split(' ').forEach((p, j) => { if (j) kc.appendChild(document.createTextNode(' ')); kc.appendChild(el('kbd', null, p)); }); }); g.append(kc, el('span', null, t)); }
+    sec.appendChild(g); b.appendChild(sec);
+  }
+  openDialog('Keyboard shortcuts', b); dlgEl.querySelector('.box').classList.add('wide2');
+}
+window.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopImmediatePropagation(); if (document.querySelector('.dlg')) closeDialog(); openPalette(); }
+}, true);
+// ---- compare and survey, for culling ----------------------------------------------------------------------------
+// Compare: the select on the left, a candidate on the right, zoom and pan locked together. Survey: up to twelve tiled,
+// drop the ones that lose. Both show a measured sharpness badge; Claude's view of eyes and picks is shown as its opinion.
+// focus sharpness: the original decoded at 1200 px, Laplacian variance per block; the focus region is the sharpest
+// eighth of the frame, so a soft background behind a sharp subject does not count against it
+async function focusSharp(img) {
+  if (img._sharp) return img._sharp;
+  let src = null;
+  try {
+    const blob = img.lib ? await libOriginal(img) : null;
+    if (blob && await isRawFile(blob)) { const b = (await decodeRaw(blob, 1200, { thumb: true })).bmp; src = smallCanvas(b, b.width, b.height, Math.min(1200, Math.max(b.width, b.height))); if (b.close) b.close(); }
+    else if (blob) { const W = img.origW || img.w, H = img.origH || img.h, s = Math.min(1, 1200 / Math.max(W, H)); try { src = await createImageBitmap(blob, { resizeWidth: Math.max(16, Math.round(W * s)), resizeHeight: Math.max(16, Math.round(H * s)), resizeQuality: 'high', imageOrientation: 'from-image' }); } catch (e) { src = await createImageBitmap(blob); } }
+    else if (img.bitmap) src = img.bitmap;
+  } catch (e) { src = null; }
+  if (!src) return { score: 0, box: null };
+  const c = smallCanvas(src, src.width, src.height, 1200), x = c.getContext('2d', { willReadFrequently: true }), w = c.width, h = c.height, d = x.getImageData(0, 0, w, h).data;
+  if (src !== img.bitmap && src.close) src.close();
+  const Y = new Float32Array(w * h); for (let i = 0; i < w * h; i++) Y[i] = (d[i * 4] * 0.2126 + d[i * 4 + 1] * 0.7152 + d[i * 4 + 2] * 0.0722) / 255;
+  const B = 8, bw = Math.floor(w / B), bh = Math.floor(h / B), blocks = [];
+  for (let by = 0; by < B; by++) for (let bx = 0; bx < B; bx++) {
+    let s = 0, s2 = 0, n = 0;
+    for (let y = Math.max(1, by * bh); y < Math.min(h - 1, (by + 1) * bh); y++) for (let xx = Math.max(1, bx * bw); xx < Math.min(w - 1, (bx + 1) * bw); xx++) { const i = y * w + xx, l = 4 * Y[i] - Y[i - 1] - Y[i + 1] - Y[i - w] - Y[i + w]; s += l; s2 += l * l; n++; }
+    blocks.push({ v: n ? s2 / n - (s / n) * (s / n) : 0, bx, by });
+  }
+  blocks.sort((a, b) => b.v - a.v); const top = blocks.slice(0, B * B / 8), score = top.reduce((a, b) => a + b.v, 0) / top.length * 1e4;
+  const bx = top.reduce((a, b) => a + b.bx, 0) / top.length, by = top.reduce((a, b) => a + b.by, 0) / top.length;
+  img._sharp = { score, box: [(bx + 0.5) / B, (by + 0.5) / B] }; return img._sharp;
+}
+// a burst: the photos shown together. Badges are relative to the sharpest of them
+async function sharpBadges(list) {
+  const m = []; for (const img of list) m.push((await focusSharp(img)).score);
+  const mx = Math.max(1e-6, ...m), best = m.indexOf(mx);
+  const out = new Map(); list.forEach((img, i) => out.set(img, { rel: Math.round(Math.sqrt(m[i] / mx) * 100), raw: m[i], best: i === best && list.length > 1 }));
+  __last.sharp = list.map(img => ({ name: img.name, rel: out.get(img).rel, best: out.get(img).best })); return out;
+}
+function sharpBadge(b) { const e = el('span', 'cbadge' + (b.best ? ' best' : b.rel < 70 ? ' soft' : ''), b.best ? 'Sharpest' : 'Sharp ' + b.rel); e.title = 'Measured focus sharpness, relative to the sharpest photo here'; return e; }
+// rendered preview of a library photo through its own recipe
+async function cmpRender(img, long) {
+  const key = long + ':' + JSON.stringify(recipeDiff(curP(img))).length + ':' + (img.hi || 0);
+  if (img._cmp && img._cmp.key === key) return img._cmp.cv;
+  const cv = img === S.cur ? await libCanvas(img, P, long) : await withPhoto(img, () => libCanvas(img, img.P, long));
+  if (cv) img._cmp = { key, cv }; return cv;
+}
+// Claude: closed eyes and picks, from one contact sheet
+async function claudeCull(list) {
+  const items = []; for (const img of list) items.push({ img, after: await cmpRender(img, 300) });
+  const sheet = await setSheet(items);
+  const r = await claudeJSON('The contact sheet shows ' + list.length + ' photos from one shoot, numbered 1 to ' + list.length + '. For each: are the eyes of the main person closed or half closed (mid-blink)? And which are the keepers a photo editor would pick? '
+    + 'Reply with only JSON: [{"n": 1, "eyes": "open" | "closed" | "none", "pick": true | false, "note": "at most 8 words"}], one entry per photo. Use "none" when no face is visible.', { images: [sheet] });
+  const out = new Map(); if (!Array.isArray(r)) throw { code: 'invalid_json' };
+  for (const e of r) { const k = Math.round(Number(e && e.n)); if (!(k >= 1 && k <= list.length)) continue; out.set(list[k - 1], { eyes: ['open', 'closed', 'none'].includes(e.eyes) ? e.eyes : 'none', pick: e.pick === true, note: typeof e.note === 'string' ? e.note.replace(/\s+/g, ' ').trim().slice(0, 60) : '' }); }
+  __last.claudeCull = list.map(img => Object.assign({ name: img.name }, out.get(img) || {})); return out;
+}
+function claudeBadges(host, o) {
+  if (!o) return;
+  if (o.eyes === 'closed') host.appendChild(Object.assign(el('span', 'cbadge cl warn', 'Eyes closed?'), { title: 'Claude’s opinion' }));
+  if (o.pick) host.appendChild(Object.assign(el('span', 'cbadge cl pick', 'Claude’s pick'), { title: 'Claude’s opinion' }));
+}
+// ---- the overlay shared by both views ------------------------------------------------------------------------------
+let CV = null;
+function cmpShell(title) {
+  closeCmp(); const v = el('div', 'cmpv'), bar = el('div', 'cmp-bar'), body = el('div', 'cmp-body'), foot = el('div', 'cmp-foot');
+  v.id = 'cmpv'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', title);
+  bar.append(el('b', null, title), el('span', 'cmp-hint')); const x = ibtn('x', 'Close  Esc', closeCmp); x.classList.add('cmp-x'); bar.appendChild(x);
+  v.append(bar, body, foot); appEl.appendChild(v); return { v, bar, body, foot, hint: bar.querySelector('.cmp-hint') };
+}
+function closeCmp() { if (!CV) { const o = $('#cmpv'); if (o) o.remove(); return; } CV.v.remove(); window.removeEventListener('keydown', CV.key, true); const back = CV.back; CV = null; if (libVisible()) renderLibrary(); if (back && back.focus) back.focus(); }
+function flagOf(img, f) { img.lib.flag = img.lib.flag === f ? 0 : f; libSave(img); libTile(img); toast(img.name + ': ' + (img.lib.flag === 1 ? 'picked' : img.lib.flag === -1 ? 'rejected' : 'flag cleared')); }
+// ---- compare -------------------------------------------------------------------------------------------------------
+async function openCompare(list) {
+  list = list.filter(i => i.lib); if (list.length < 2) { toast('Select two or more photos to compare'); return; }
+  const sh = cmpShell('Compare'), st = { list, sel: list[0], cand: list[1], z: 1, c: [0.5, 0.5], badges: null, claude: null };
+  CV = Object.assign(sh, { kind: 'compare', st, back: document.activeElement });
+  sh.v.classList.add('compare'); sh.hint.textContent = '← →  next candidate  ·  ↑  make it the select  ·  P / X  pick or reject the select  ·  Z  zoom';
+  const pane = role => { const p = el('div', 'cmp-pane ' + role), cv = el('canvas'), lab = el('div', 'cmp-lab'), bad = el('div', 'cmp-badges'); p.append(cv, lab, bad); sh.body.appendChild(p); return { p, cv, lab, bad }; };
+  const A = pane('sel'), B = pane('cand');
+  const swap = el('button', 'btn', 'Swap'), next = el('button', 'btn', 'Next candidate'), pick = el('button', 'btn pri', 'Pick the select'), ask = el('button', 'btn', 'Ask Claude: eyes and picks'), zb = el('button', 'btn', 'Zoom');
+  [swap, next, pick, ask, zb].forEach(b => { b.type = 'button'; }); swap.id = 'cmp-swap'; next.id = 'cmp-next'; pick.id = 'cmp-pick'; ask.id = 'cmp-claude'; zb.id = 'cmp-zoom'; ask.hidden = !S.sample;
+  const say = el('span', 'msg'); sh.foot.append(say, zb, ask, swap, next, pick);
+  const srcs = new Map();
+  const draw = () => {
+    for (const [P_, img] of [[A, st.sel], [B, st.cand]]) {
+      const cv = P_.cv, r = P_.p.getBoundingClientRect(), dpr = DPR(), W = Math.max(8, Math.round(r.width * dpr)), H = Math.max(8, Math.round(r.height * dpr)); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      const x = cv.getContext('2d'); x.fillStyle = '#0b0b0b'; x.fillRect(0, 0, W, H); const s = srcs.get(img); if (!s) continue;
+      const fit = Math.min(W / s.width, H / s.height) * 0.96, k = fit * st.z, dw = s.width * k, dh = s.height * k;
+      const ox = st.z === 1 ? (W - dw) / 2 : W / 2 - st.c[0] * dw, oy = st.z === 1 ? (H - dh) / 2 : H / 2 - st.c[1] * dh;
+      x.imageSmoothingQuality = 'high'; x.drawImage(s, ox, oy, dw, dh);
+    }
+  };
+  const labels = () => {
+    for (const [P_, img, role] of [[A, st.sel, 'Select'], [B, st.cand, 'Candidate']]) {
+      P_.lab.textContent = ''; P_.lab.append(el('b', null, role), el('span', null, img.name + (img.lib.flag === 1 ? '  ·  picked' : img.lib.flag === -1 ? '  ·  rejected' : '')));
+      P_.bad.textContent = ''; if (st.badges && st.badges.get(img)) P_.bad.appendChild(sharpBadge(st.badges.get(img))); claudeBadges(P_.bad, st.claude && st.claude.get(img));
+    }
+    __last.compare = { sel: st.sel.name, cand: st.cand.name, z: st.z, c: st.c.slice() };
+  };
+  const load = async () => { labels(); draw(); for (const img of [st.sel, st.cand]) if (!srcs.has(img)) { const cv = await cmpRender(img, 1600); if (cv) srcs.set(img, cv); if (!CV) return; draw(); } };
+  const others = () => st.list.filter(i => i !== st.sel);
+  const step = d => { const o = others(), i = o.indexOf(st.cand); st.cand = o[(i + d + o.length) % o.length]; load(); };
+  const doSwap = () => { const t = st.sel; st.sel = st.cand; st.cand = t; load(); };
+  const zoomTo = (z, at) => { if (at) st.c = at; st.z = z; zb.textContent = z === 1 ? 'Zoom' : 'Fit'; draw(); labels(); };
+  swap.onclick = doSwap; next.onclick = () => step(1); pick.onclick = () => { flagOf(st.sel, 1); labels(); }; zb.onclick = () => zoomTo(st.z === 1 ? 3 : 1, st.z === 1 ? (st.badges && st.badges.get(st.sel) && st.sel._sharp.box) || [0.5, 0.5] : null);
+  // drag in either pane pans both; the wheel zooms both about the pointer
+  for (const P_ of [A, B]) {
+    let dr = null;
+    P_.p.addEventListener('pointerdown', e => { if (st.z === 1) return; dr = { x: e.clientX, y: e.clientY, c: st.c.slice() }; P_.p.setPointerCapture(e.pointerId); });
+    P_.p.addEventListener('pointermove', e => { if (!dr) return; const s = srcs.get(P_ === A ? st.sel : st.cand); if (!s) return; const r = P_.p.getBoundingClientRect(), k = Math.min(r.width / s.width, r.height / s.height) * 0.96 * st.z;
+      st.c = [clamp(dr.c[0] - (e.clientX - dr.x) / (s.width * k), 0, 1), clamp(dr.c[1] - (e.clientY - dr.y) / (s.height * k), 0, 1)]; draw(); });
+    P_.p.addEventListener('pointerup', () => { if (dr) labels(); dr = null; });
+    P_.p.addEventListener('dblclick', e => { const s = srcs.get(P_ === A ? st.sel : st.cand); if (!s) return; const r = P_.p.getBoundingClientRect(), k = Math.min(r.width / s.width, r.height / s.height) * 0.96, dw = s.width * k, dh = s.height * k;
+      zoomTo(st.z === 1 ? 3 : 1, [clamp((e.clientX - r.left - (r.width - dw) / 2) / dw, 0, 1), clamp((e.clientY - r.top - (r.height - dh) / 2) / dh, 0, 1)]); });
+    P_.p.addEventListener('wheel', e => { e.preventDefault(); zoomTo(clamp(Math.round(st.z * (e.deltaY < 0 ? 1.25 : 0.8) * 100) / 100, 1, 8)); }, { passive: false });
+  }
+  ask.onclick = async () => { ask.disabled = true; say.textContent = 'Sending one small contact sheet to Claude…'; try { st.claude = await claudeCull(st.list); say.textContent = 'Badges marked Claude are Claude’s opinion, not a measurement.'; labels(); } catch (e) { say.textContent = clMsg(e); } ask.disabled = false; };
+  CV.key = e => {
+    if (!CV || CV.kind !== 'compare' || document.querySelector('.dlg,#pal')) return; const k = e.key;
+    const map = { ArrowRight: () => step(1), ArrowLeft: () => step(-1), ArrowUp: doSwap, ArrowDown: doSwap, p: () => { flagOf(st.sel, 1); labels(); }, x: () => { flagOf(st.sel, -1); labels(); }, z: () => zb.onclick(), Escape: closeCmp };
+    const f = map[k.length === 1 ? k.toLowerCase() : k]; if (f) { e.preventDefault(); e.stopImmediatePropagation(); f(); }
+  };
+  window.addEventListener('keydown', CV.key, true); CV.draw = draw; CV.st = st; CV.zoomTo = zoomTo; CV.swap = doSwap; CV.step = step;
+  new ResizeObserver(() => CV && draw()).observe(sh.body);
+  await load(); st.badges = await sharpBadges(st.list); if (CV) labels();
+}
+// ---- survey ---------------------------------------------------------------------------------------------------------
+async function openSurvey(list) {
+  list = list.filter(i => i.lib).slice(0, 12); if (list.length < 2) { toast('Select two or more photos to survey'); return; }
+  const sh = cmpShell('Survey'), st = { list: list.slice(), badges: null, claude: null };
+  CV = Object.assign(sh, { kind: 'survey', st, back: document.activeElement }); sh.v.classList.add('survey');
+  sh.hint.textContent = 'Drop the ones that lose: × or Delete on a focused photo  ·  P pick  ·  Enter compare the last two';
+  const say = el('span', 'msg'), ask = el('button', 'btn', 'Ask Claude: eyes and picks'), pickAll = el('button', 'btn pri', 'Pick the remaining'); ask.type = pickAll.type = 'button'; ask.id = 'srv-claude'; pickAll.id = 'srv-pick'; ask.hidden = !S.sample;
+  sh.foot.append(say, ask, pickAll);
+  const tiles = new Map();
+  const grid = () => { // the column count that makes the tiles largest
+    const r = sh.body.getBoundingClientRect(), n = st.list.length, ar = st.list.reduce((a, i) => a + (i.origW || i.w) / (i.origH || i.h), 0) / n; let best = 1, bs = 0;
+    for (let c = 1; c <= n; c++) { const rows = Math.ceil(n / c), w = r.width / c, h = r.height / rows - 30, s = Math.min(w, h * ar); if (s > bs) { bs = s; best = c; } }
+    sh.body.style.gridTemplateColumns = 'repeat(' + best + ', minmax(0, 1fr))'; sh.body.style.gridTemplateRows = 'repeat(' + Math.ceil(n / best) + ', minmax(0, 1fr))';
+  };
+  const drop = img => { const i = st.list.indexOf(img); if (i < 0 || st.list.length <= 1) return; st.list.splice(i, 1); const t = tiles.get(img); tiles.delete(img); t.classList.add('gone'); setTimeout(() => { t.remove(); grid(); }, reduceMotion ? 0 : 180); __last.survey = st.list.map(i => i.name); say.textContent = st.list.length + ' left'; if (st.list.length >= 2) refreshBadges(); };
+  const badgeOf = img => { const t = tiles.get(img); if (!t) return; const b = t.querySelector('.cmp-badges'); b.textContent = ''; if (st.badges && st.badges.get(img)) b.appendChild(sharpBadge(st.badges.get(img))); claudeBadges(b, st.claude && st.claude.get(img)); };
+  const refreshBadges = async () => { st.badges = await sharpBadges(st.list); st.list.forEach(badgeOf); };
+  for (const img of st.list) {
+    const t = el('div', 'srv-t'), fr = el('div', 'srv-fr'), im = el('img'), bad = el('div', 'cmp-badges'), x = ibtn('x', 'Drop ' + img.name, () => drop(img));
+    t.tabIndex = 0; t.setAttribute('aria-label', img.name); im.alt = img.name; im.src = img.lib.url || (img.lib.url = URL.createObjectURL(img.lib.thumb || img.lib.thumb0)); x.classList.add('srv-x');
+    const cap = el('div', 'srv-cap'); cap.append(el('span', 'srv-nm', img.name), bad); fr.append(im); t.append(fr, cap, x); sh.body.appendChild(t); tiles.set(img, t);
+    t.onkeydown = e => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); const i = st.list.indexOf(img); drop(img); const n = st.list[Math.min(i, st.list.length - 1)]; n && tiles.get(n) && tiles.get(n).focus(); } else if (e.key === 'p' || e.key === 'P') { e.stopPropagation(); flagOf(img, 1); } };
+  }
+  grid(); new ResizeObserver(() => CV && grid()).observe(sh.body);
+  // sharper previews replace the thumbnails as they render
+  (async () => { for (const img of st.list.slice()) { const cv = await cmpRender(img, 900); if (!CV || !tiles.get(img) || !cv) continue; const im = tiles.get(img).querySelector('img'); im.src = cv.toDataURL('image/jpeg', 0.88); } })();
+  ask.onclick = async () => { ask.disabled = true; say.textContent = 'Sending one small contact sheet to Claude…'; try { st.claude = await claudeCull(st.list); say.textContent = 'Badges marked Claude are Claude’s opinion, not a measurement.'; st.list.forEach(badgeOf); } catch (e) { say.textContent = clMsg(e); } ask.disabled = false; };
+  pickAll.onclick = () => { for (const img of st.list) { img.lib.flag = 1; libSave(img); libTile(img); } toast('Picked ' + st.list.length); closeCmp(); };
+  CV.key = e => { if (!CV || CV.kind !== 'survey' || document.querySelector('.dlg,#pal')) return; if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeCmp(); } else if (e.key === 'Enter' && st.list.length >= 2) { e.preventDefault(); e.stopImmediatePropagation(); const l = st.list.slice(-2); openCompare(l); } };
+  window.addEventListener('keydown', CV.key, true); CV.drop = drop;
+  __last.survey = st.list.map(i => i.name); await refreshBadges();
+}
+CMD_EXTRA.push(() => {
+  const sel = libVisible() && LV.selecting && LV.sel.size >= 2;
+  return sel ? [{ g: 'Library', name: 'Compare selected', keys: '', run: () => openCompare([...LV.sel]) }, { g: 'Library', name: 'Survey selected', keys: '', run: () => openSurvey([...LV.sel]) }] : [];
+});
+// ---- conversational batch editing in the library -------------------------------------------------------------------
+// "warm up everything from the beach by a touch", "make the indoor ones match the third", "export the 4-star ones at
+// 2048". Claude sees a numbered contact sheet and the metadata and answers with a plan of operations over the photo
+// numbers; without Claude a small phrase reader handles the simple cases. The plan is shown, per photo, before and
+// after; nothing changes until Apply, and the whole batch is one undo.
+const BATCH_MAX = 40, BATCH_OPS = ['adjust', 'set', 'look', 'match', 'auto', 'rate', 'flag', 'album', 'export'];
+const BATCH_KEYS = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temp', 'tint', 'vibrance', 'saturation', 'texture', 'clarity', 'dehaze', 'vignette', 'grain', 'lookAmt', 'lookMood', 'sharpen', 'nr'];
+const LIBU = [];   // the library's own undo: one entry per applied batch
+function batchScope() { const a = LV.selecting && LV.sel.size ? libFiltered().filter(i => LV.sel.has(i)) : libFiltered(); return a.slice(0, BATCH_MAX); }
+async function batchMeta(list) {
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const img = list[i], m = img.lib, st = await libStats(img), x = img.exif || {};
+    out.push({ n: i + 1, name: img.name, rating: m.rating, flag: m.flag === 1 ? 'pick' : m.flag === -1 ? 'reject' : '', label: m.label || '', albums: m.albums, taken: x.taken || '', camera: [x.make, x.model].filter(Boolean).join(' '),
+      size: [img.origW || img.w, img.origH || img.h], look: curP(img).look === 'none' ? '' : lookById(curP(img).look).name, edited: Object.keys(recipeDiff(curP(img))).length > 0,
+      brightness: st ? +st.p50.toFixed(2) : null, warmth: st ? +(-warmOf(st)).toFixed(2) : null });
+  }
+  return out;
+}
+async function batchSheet(list) {
+  const n = list.length, cols = Math.ceil(Math.sqrt(n * 1.4)), rows = Math.ceil(n / cols), cw = Math.min(220, Math.floor(1100 / cols)), ch = Math.round(cw * 0.75);
+  const c = document.createElement('canvas'); c.width = cols * cw; c.height = rows * ch; const x = c.getContext('2d'); x.fillStyle = '#111'; x.fillRect(0, 0, c.width, c.height);
+  for (let i = 0; i < n; i++) {
+    const blob = list[i].lib.thumb || list[i].lib.thumb0; if (!blob) continue; const b = await createImageBitmap(blob);
+    const s = Math.min((cw - 8) / b.width, (ch - 8) / b.height), w = b.width * s, h = b.height * s, X = (i % cols) * cw + (cw - w) / 2, Y = Math.floor(i / cols) * ch + (ch - h) / 2;
+    x.drawImage(b, X, Y, w, h); if (b.close) b.close(); x.fillStyle = 'rgba(0,0,0,.72)'; x.fillRect(X, Y, 30, 24); x.fillStyle = '#fff'; x.font = 'bold 16px sans-serif'; x.fillText(String(i + 1), X + 6, Y + 18);
+  }
+  return blobOf(c, 0.85);
+}
+// validate whatever came back into a plan the page understands
+function batchValidate(r, n) {
+  const ids = a => Array.isArray(a) ? [...new Set(a.map(v => Math.round(Number(v))).filter(k => k >= 1 && k <= n))] : [];
+  const vals = (v, rel) => { const o = {}; if (!v || typeof v !== 'object') return o; for (const k of BATCH_KEYS) { if (!(k in v)) continue; const x = Number(v[k]); if (!Number.isFinite(x)) continue; const rg = rangeOf(k); o[k] = rel ? clamp(x, k === 'exposure' ? -2 : -(rg[1] - rg[0]) / 4, k === 'exposure' ? 2 : (rg[1] - rg[0]) / 4) : clamp(x, rg[0], rg[1]); } return o; };
+  const ops = [];
+  for (const o of (r && Array.isArray(r.ops) ? r.ops : []).slice(0, 20)) {
+    if (!o || !BATCH_OPS.includes(o.op)) continue; const ph = ids(o.photos); if (!ph.length) continue; const e = { op: o.op, photos: ph };
+    if (o.op === 'adjust' || o.op === 'set') { e.values = vals(o.values, o.op === 'adjust'); if (!Object.keys(e.values).length) continue; }
+    else if (o.op === 'look') { const L = LOOKS.find(l => l.id === o.look) || LOOKS.find(l => l.name.toLowerCase() === String(o.look || '').toLowerCase()); if (!L) continue; e.look = L.id; e.amount = clamp(Math.round(Number(o.amount) || LOOK_AMT0), 0, 100); }
+    else if (o.op === 'match') { const t = Math.round(Number(o.to)); if (!(t >= 1 && t <= n)) continue; e.to = t; e.photos = ph.filter(k => k !== t); if (!e.photos.length) continue; }
+    else if (o.op === 'rate') { e.rating = clamp(Math.round(Number(o.rating)), 0, 5); if (!Number.isFinite(e.rating)) continue; }
+    else if (o.op === 'flag') { e.flag = o.flag === 'pick' ? 1 : o.flag === 'reject' ? -1 : 0; }
+    else if (o.op === 'album') { e.album = String(o.album || '').replace(/\s+/g, ' ').trim().slice(0, 40); if (!e.album) continue; }
+    else if (o.op === 'export') { const L = Math.round(Number(o.long)); e.long = Number.isFinite(L) && L > 0 ? clamp(L, 256, 8000) : 0; e.fmt = ['jpg', 'png', 'webp'].includes(o.fmt) ? o.fmt : 'jpg'; }
+    ops.push(e);
+  }
+  return { summary: typeof (r && r.summary) === 'string' ? r.summary.replace(/\s+/g, ' ').trim().slice(0, 200) : '', ops };
+}
+// without Claude: a few plain phrases
+const ORD = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, last: -1 };
+function batchRules(text, list) {
+  const t = ' ' + String(text).toLowerCase().replace(/[’']/g, '') + ' ', n = list.length; let ph = list.map((_, i) => i + 1);
+  const st = /(\d)[ -]?stars?/.exec(t); if (st && !/\b(rate|give)\b/.test(t)) { const k = +st[1], more = /(or more|and up|\+|at least)/.test(t); ph = ph.filter(i => more ? list[i - 1].lib.rating >= k : list[i - 1].lib.rating === k); }
+  // a linked folder named in the request ("the Saturday ones", "everything in Day two") narrows it to that folder
+  const fold = []; for (const img of list) { const f = img.lib.fsrc; if (f) f.path.split('/').slice(0, -1).forEach(seg => { const k = seg.toLowerCase(); if (k.length > 2 && fold.indexOf(k) < 0) fold.push(k); }); }
+  const named = fold.filter(k => t.indexOf(' ' + k.replace(/[’']/g, '') + ' ') >= 0 || t.indexOf(' ' + k.replace(/[’']/g, '') + 's ') >= 0).sort((a, b) => b.length - a.length)[0];
+  if (named) ph = ph.filter(i => { const f = list[i - 1].lib.fsrc; return !!f && f.path.toLowerCase().split('/').slice(0, -1).indexOf(named) >= 0; });
+  if (/\b(picks|picked)\b/.test(t)) ph = ph.filter(i => list[i - 1].lib.flag === 1);
+  if (/\b(unedited|untouched)\b/.test(t)) ph = ph.filter(i => !Object.keys(recipeDiff(curP(list[i - 1]))).length);
+  const amt = /(a touch|a little|slightly|a bit|a tad)/.test(t) ? 0.5 : /(a lot|much|really|very)/.test(t) ? 2 : 1, ops = [], adj = {};
+  const add = (k, v) => { adj[k] = Math.round(((adj[k] || 0) + v * amt) * 100) / 100; };
+  if (/\bwarm(er|th| up| them)?\b/.test(t)) add('temp', 10); if (/\bcool(er| down| them)?\b|\bcolder\b/.test(t)) add('temp', -10);
+  if (/\b(brighter|brighten|lighter|lift)\b/.test(t)) add('exposure', 0.35); if (/\b(darker|darken|dimmer)\b/.test(t)) add('exposure', -0.35);
+  if (/more contrast|punch|punchier/.test(t)) add('contrast', 14); if (/less contrast|flatter|softer/.test(t)) add('contrast', -14);
+  if (/more (colou?r|saturat|vibran)|more vivid|richer/.test(t)) add('vibrance', 14); if (/less (colou?r|saturat|vibran)|muted/.test(t)) add('vibrance', -14);
+  if (Object.keys(adj).length && ph.length) ops.push({ op: 'adjust', photos: ph, values: adj });
+  const mt = /match (?:the )?(\w+)(?: one| photo)?|match (?:photo |number )?(\d+)/.exec(t);
+  if (mt) { let k = mt[2] ? +mt[2] : ORD[mt[1]] || +mt[1]; if (k === -1) k = n; if (k >= 1 && k <= n) ops.push({ op: 'match', photos: ph.filter(i => i !== k), to: k }); }
+  if (/\bauto\b/.test(t)) ops.push({ op: 'auto', photos: ph });
+  for (const L of LOOKS) if (L.id !== 'none' && !L.legacy && (t.indexOf(' ' + L.name.toLowerCase() + ' ') >= 0 || (/\blook\b/.test(t) && t.indexOf(' ' + L.name.toLowerCase().replace(/ \d+$/, '') + ' ') >= 0))) { ops.push({ op: 'look', photos: ph, look: L.id, amount: LOOK_AMT0 }); break; }
+  if (/black and white|\bmono\b|monochrome/.test(t) && !ops.some(o => o.op === 'look')) ops.push({ op: 'look', photos: ph, look: 'ashgrove', amount: 80 });
+  const rt = /\b(?:rate|give)(?: them| these| it)? (\d) ?stars?/.exec(t); if (rt) ops.push({ op: 'rate', photos: ph, rating: +rt[1] });
+  if (/\b(pick|flag) them\b|\bmark .* picks?\b/.test(t)) ops.push({ op: 'flag', photos: ph, flag: 'pick' });
+  const ex = /\bexport\b/.test(t); if (ex) { const L = /(\d{3,4}) ?(px|pixels)?(?: long edge| long| wide)?/.exec(t.replace(/(\d)[ -]?stars?/, '')); ops.push({ op: 'export', photos: ph, long: L ? +L[1] : 0, fmt: /\bpng\b/.test(t) ? 'png' : /\bwebp\b/.test(t) ? 'webp' : 'jpg' }); }
+  return batchValidate({ summary: '', ops }, n);
+}
+async function batchPlanClaude(text, list) {
+  const meta = await batchMeta(list), sheet = await batchSheet(list), looks = LOOKS.filter(l => l.id !== 'none' && !l.legacy).map(l => l.id + ' (' + l.name + ', ' + l.fam + ')').join('; ');
+  const r = await claudeJSON('You are editing a photo library. The contact sheet shows ' + list.length + ' photos numbered 1 to ' + list.length + '. Their metadata: ' + JSON.stringify(meta) + '\n'
+    + 'The request: "' + String(text).slice(0, 400) + '"\n'
+    + 'Answer with a plan of operations over the photo numbers. Judge content (indoor, beach, people, night...) from the contact sheet. Operations:\n'
+    + '{"op":"adjust","photos":[n],"values":{"temp":6}} relative changes (exposure in stops; others in slider units, a touch is about 5);\n'
+    + '{"op":"set","photos":[n],"values":{...}} absolute values; {"op":"look","photos":[n],"look":"id","amount":70} with look ids: ' + looks + ';\n'
+    + '{"op":"match","photos":[n],"to":n} make photos match another; {"op":"auto","photos":[n]}; {"op":"rate","photos":[n],"rating":0-5}; {"op":"flag","photos":[n],"flag":"pick"|"reject"|"none"};\n'
+    + '{"op":"album","photos":[n],"album":"name"}; {"op":"export","photos":[n],"long":2048,"fmt":"jpg"|"png"|"webp"} (long 0 = full size).\n'
+    + 'Value names: ' + BATCH_KEYS.join(', ') + '. Only include photos the request is about.\n'
+    + 'Reply with only JSON: {"summary": "one sentence saying what you will do", "ops": [...]}', { images: [sheet] });
+  return batchValidate(r, list.length);
+}
+// what the plan does to each photo, without touching anything
+async function batchPreview(plan, list) {
+  const per = new Map(), get = img => { if (!per.has(img)) per.set(img, { img, p: cloneP(curP(img)), meta: { rating: img.lib.rating, flag: img.lib.flag, albums: img.lib.albums.slice() }, notes: [], dev: false, exp: null }); return per.get(img); };
+  for (const o of plan.ops) {
+    const imgs = o.photos.map(k => list[k - 1]);
+    if (o.op === 'adjust' || o.op === 'set') for (const img of imgs) { const e = get(img); for (const k in o.values) { const rg = rangeOf(k); e.p[k] = clamp(Math.round(((o.op === 'adjust' ? e.p[k] : 0) + o.values[k]) * 100) / 100, rg[0], rg[1]); } e.dev = true; e.notes.push(Object.keys(o.values).map(k => NAMES[k] + ' ' + ((f => o.op === 'adjust' && o.values[k] > 0 && f[0] !== '+' ? '+' + f : f)(fmtVal(k, o.values[k])))).join(', ')); }
+    else if (o.op === 'look') for (const img of imgs) { const e = get(img); e.p.look = o.look; e.p.lookAmt = o.amount; e.p.lookMood = 0; e.dev = true; e.notes.push('Look ' + lookById(o.look).name + ' ' + o.amount + '%'); }
+    else if (o.op === 'auto') for (const img of imgs) { const st = await libStats(img); if (!st) continue; const e = get(img); Object.assign(e.p, autoParams(st)); e.dev = true; e.notes.push('Auto tone'); }
+    else if (o.op === 'match') {
+      const src = list[o.to - 1], ss = await libStats(src); if (!ss) continue; const a0 = autoParams(ss), sp = per.has(src) ? per.get(src).p : curP(src);
+      for (const img of imgs) { const st = await libStats(img); if (!st) continue; const a1 = autoParams(st), e = get(img);
+        for (const k of DEVELOP_KEYS) e.p[k] = cloneV(sp[k]);
+        for (const k of ['exposure', 'temp', 'tint']) e.p[k] = clamp(Math.round((a1[k] + (sp[k] - a0[k])) * 100) / 100, rangeOf(k)[0], rangeOf(k)[1]);
+        for (const k of ['whites', 'blacks', 'shadows', 'highlights']) e.p[k] = clamp(Math.round(a1[k] + (sp[k] - a0[k])), rangeOf(k)[0], rangeOf(k)[1]);
+        e.dev = true; e.notes.push('Match ' + src.name); }
+    }
+    else if (o.op === 'rate') for (const img of imgs) { const e = get(img); e.meta.rating = o.rating; e.notes.push(o.rating ? o.rating + (o.rating === 1 ? ' star' : ' stars') : 'No stars'); }
+    else if (o.op === 'flag') for (const img of imgs) { const e = get(img); e.meta.flag = o.flag; e.notes.push(o.flag === 1 ? 'Pick' : o.flag === -1 ? 'Reject' : 'Clear flag'); }
+    else if (o.op === 'album') for (const img of imgs) { const e = get(img); if (!e.meta.albums.includes(o.album)) e.meta.albums.push(o.album); e.notes.push('Album ' + o.album); }
+    else if (o.op === 'export') for (const img of imgs) { const e = get(img); e.exp = { long: o.long, fmt: o.fmt }; e.notes.push('Export ' + (o.long ? o.long + ' px' : 'full size') + ' ' + o.fmt.toUpperCase()); }
+  }
+  return [...per.values()];
+}
+async function batchApply(rows, label) {
+  const undo = { label, items: [] };
+  for (const e of rows) {
+    const img = e.img, t = curP(img); undo.items.push({ img, P: cloneP(t), meta: { rating: img.lib.rating, flag: img.lib.flag, albums: img.lib.albums.slice() }, hl: img.hist.length, hi: img.hi, dev: e.dev });
+    if (e.dev) { for (const k of DEVELOP_KEYS) t[k] = cloneV(e.p[k]); if (img === S.cur) { syncAll(); invalidate(0); commit(label); } else { img.hist.push({ label, P: cloneP(img.P), t: Date.now() }); img.hi = img.hist.length - 1; } libDirty(img); }
+    img.lib.rating = e.meta.rating; img.lib.flag = e.meta.flag; img.lib.albums = e.meta.albums.slice(); libSave(img); libTile(img);
+  }
+  LIBU.push(undo); syncLibUndo();
+  const ex = rows.filter(e => e.exp); let msg = '';
+  if (ex.length) {
+    const files = [], names = new Set();
+    for (const e of ex) { const r = await withPhoto(e.img, () => renderExport({ long: e.exp.long, fmt: e.exp.fmt, q: 88, sharp: 1, layout: 'edit' })); if (!r) continue;
+      let base = e.img.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'photo', nm = base, k = 2; while (names.has(nm)) nm = base + '-' + k++; names.add(nm); files.push({ name: nm + '.' + r.fmt, data: new Uint8Array(await r.blob.arrayBuffer()), w: r.w, h: r.h }); }
+    const zip = makeZip(files); __last.batchZip = { name: APP_SLUG + '-' + files.length + '-photos.zip', files: files.map(f => f.name), dims: files.map(f => f.w + 'x' + f.h) };
+    msg = await deliver(zip, __last.batchZip.name, null);
+  }
+  renderLibrary(); return msg;
+}
+function batchUndo() {
+  const u = LIBU.pop(); if (!u) return false;
+  for (const it of u.items) {
+    const img = it.img; img.lib.rating = it.meta.rating; img.lib.flag = it.meta.flag; img.lib.albums = it.meta.albums;
+    if (it.dev) { img.hist.length = Math.min(img.hist.length, it.hl); img.hi = Math.min(it.hi, img.hist.length - 1); if (img === S.cur) { setP(cloneP(it.P)); afterChange && afterChange(); } else img.P = cloneP(it.P); libDirty(img); }
+    libSave(img); libTile(img);
+  }
+  syncLibUndo(); renderLibrary(); toast('Undone: ' + u.label, 2400); return true;
+}
+function syncLibUndo() { const b = $('#lib-undo'); if (!b) return; b.hidden = !LIBU.length; if (LIBU.length) b.title = 'Undo: ' + LIBU[LIBU.length - 1].label + '  ' + MODK + ' Z'; }
+// the ask box in the library, and the review
+function buildLibAsk(host) {
+  const f = el('form', 'lask'); f.id = 'lib-ask'; const inp = el('input', 'tin'); inp.id = 'lib-ask-in'; inp.maxLength = 300; inp.autocomplete = 'off';
+  const go = el('button', 'btn'); go.type = 'submit'; go.id = 'lib-ask-go'; go.append(icon('sparkle'), el('span', null, 'Plan'));
+  const un = el('button', 'btn ln'); un.type = 'button'; un.id = 'lib-undo'; un.hidden = true; un.append(icon('undo'), el('span', null, 'Undo batch')); un.onclick = batchUndo;
+  const sync = () => { inp.placeholder = S.sample ? 'Ask for a change to these photos: “warm up the beach ones a touch”' : 'Type a change: “warmer”, “match the third one”, “export the 4-star ones at 2048”'; inp.setAttribute('aria-label', inp.placeholder); };
+  sync(); syncers.push(sync);
+  inp.addEventListener('keydown', e => e.stopPropagation());
+  f.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (v) openBatch(v); };
+  f.append(inp, go, un); host.appendChild(f); return f;
+}
+async function openBatch(text) {
+  const list = batchScope(); if (!list.length) { toast('No photos here to change'); return; }
+  const b = el('div', 'batch'), say = el('p', 'note'), opsEl = el('div', 'b-ops'), rowsEl = el('div', 'b-rows'); b.append(say, opsEl, rowsEl);
+  const ft = el('div', 'ft'), msg = el('span', 'msg'), go = el('button', 'btn pri', 'Apply'); go.type = 'button'; go.id = 'batch-go'; go.disabled = true; ft.append(msg, go);
+  openDialog('“' + text.slice(0, 60) + (text.length > 60 ? '…' : '') + '”', b, ft); dlgEl.querySelector('.box').classList.add('wide2');
+  say.textContent = S.sample ? 'Sending one contact sheet of ' + list.length + ' small thumbnails and their details to Claude. The originals stay on this device…' : 'Reading the request…';
+  let plan = null, by = 'page';
+  if (S.sample) { try { plan = await batchPlanClaude(text, list); by = 'claude'; } catch (e) { say.textContent = clMsg(e) + ' Trying the simple phrase reader instead.'; } }
+  if (!plan || !plan.ops.length) { const r = batchRules(text, list); if (r.ops.length) { plan = r; by = 'page'; } }
+  if (!dlgEl) return;
+  if (!plan || !plan.ops.length) { say.textContent = (by === 'claude' ? 'Claude did not find anything to change for that.' : 'Without Claude only simple requests work: warmer or cooler, brighter or darker, more or less contrast or colour, a look name, auto, match the third one, rate them 4 stars, export at 2048.') + ' Nothing was changed.'; __last.batch = { by, ops: [] }; return; }
+  const rows = await batchPreview(plan, list); if (!dlgEl) return;
+  say.textContent = (by === 'claude' ? 'Claude’s plan: ' + (plan.summary || 'as below').replace(/[.\s]+$/, '') : 'Read as: ' + plan.ops.map(o => o.op).join(', ')) + '. Untick any photo to leave it out; nothing changes until Apply.';
+  for (const o of plan.ops) opsEl.appendChild(el('span', 'lchip', o.op[0].toUpperCase() + o.op.slice(1) + ' · ' + o.photos.length + (o.photos.length === 1 ? ' photo' : ' photos')));
+  const use = new Set(rows);
+  const cnt = () => { go.textContent = 'Apply to ' + use.size + (use.size === 1 ? ' photo' : ' photos'); go.disabled = !use.size; };
+  for (const e of rows) {
+    const r = el('label', 'b-row'), cb = el('input'); cb.type = 'checkbox'; cb.checked = true; cb.onchange = () => { cb.checked ? use.add(e) : use.delete(e); r.classList.toggle('off', !cb.checked); cnt(); };
+    const bi = el('img'); bi.alt = 'Before'; bi.src = e.img.lib.url || (e.img.lib.url = URL.createObjectURL(e.img.lib.thumb || e.img.lib.thumb0));
+    const ai = el('canvas', 'b-after'); ai.setAttribute('aria-label', 'After'); const tx = el('div'); tx.append(el('b', null, e.img.name), el('span', null, e.notes.join('  ·  ')));
+    r.append(cb, bi, el('span', 'b-arr', '→'), ai, tx); rowsEl.appendChild(r); e.row = r; e.cv = ai;
+  }
+  cnt(); __last.batch = { by, summary: plan.summary, ops: plan.ops.map(o => Object.assign({}, o)), rows: rows.map(e => ({ name: e.img.name, notes: e.notes })) };
+  go.onclick = async () => { go.disabled = true; msg.textContent = 'Applying…'; const label = 'Batch: ' + (plan.summary || text).slice(0, 48); const m = await batchApply(rows.filter(e => use.has(e)), label); closeDialog(); toast('Applied to ' + use.size + (use.size === 1 ? ' photo' : ' photos') + '. ' + (m ? m + '. ' : '') + 'Undo batch is beside the box.', 3600); };
+  for (const e of rows) { if (!dlgEl) return; const cv = e.dev ? await libCanvas(e.img, e.p, 160) : null; const src = cv || (await createImageBitmap(e.img.lib.thumb || e.img.lib.thumb0)); e.cv.width = src.width; e.cv.height = src.height; e.cv.getContext('2d').drawImage(src, 0, 0); if (!cv && src.close) src.close(); }
+}
+CMD_EXTRA.push(() => libVisible() ? [{ g: 'Library', name: 'Undo the last batch', keys: MODK + ' Z', run: batchUndo, when: () => LIBU.length > 0 }].filter(c => c.when()) : []);
+// ---- masks, refined: edges against the full-resolution picture, feather and edge shift, a refine brush that snaps,
+// overlay modes, and a skin detector. A rough mask (Claude's boxes and points grown in the page, a detector, a brush)
+// becomes a mask whose edge follows the hair, the leaves and the roofline.
+const REFINE_LONG = 1280;      // the guide is read from the full-resolution source at this long edge (the raster is 768^2)
+function refinePlanes(img) {
+  if (img._rp && img._rp.src === img.src && img._rp.w) return img._rp;
+  const { px, w, h } = sourcePixels(img, Math.min(REFINE_LONG, Math.max(img.w, img.h))), n = w * h, R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n);
+  for (let i = 0; i < n; i++) { R[i] = px[i * 4] / 255; G[i] = px[i * 4 + 1] / 255; B[i] = px[i * 4 + 2] / 255; }
+  img._rp = { src: img.src, R, G, B, w, h }; return img._rp;
+}
+// colour guided filter (He, Sun, Tang): the output is locally a linear function of the RGB guide, so the mask takes
+// the guide's edges. Solves a 3x3 system per pixel.
+function guidedRGB(R, G, B, p, w, h, r, eps) {
+  const n = w * h, bb = a => boxBlur(a, w, h, r), mul = (a, b) => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = a[i] * b[i]; return o; };
+  const mR = bb(R), mG = bb(G), mB = bb(B), mp = bb(p), mRp = bb(mul(R, p)), mGp = bb(mul(G, p)), mBp = bb(mul(B, p));
+  const vRR = bb(mul(R, R)), vRG = bb(mul(R, G)), vRB = bb(mul(R, B)), vGG = bb(mul(G, G)), vGB = bb(mul(G, B)), vBB = bb(mul(B, B));
+  const aR = new Float32Array(n), aG = new Float32Array(n), aB = new Float32Array(n), b = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const rr = vRR[i] - mR[i] * mR[i] + eps, rg = vRG[i] - mR[i] * mG[i], rb = vRB[i] - mR[i] * mB[i], gg = vGG[i] - mG[i] * mG[i] + eps, gb = vGB[i] - mG[i] * mB[i], bb2 = vBB[i] - mB[i] * mB[i] + eps;
+    const cR = mRp[i] - mR[i] * mp[i], cG = mGp[i] - mG[i] * mp[i], cB = mBp[i] - mB[i] * mp[i];
+    const i00 = gg * bb2 - gb * gb, i01 = gb * rb - rg * bb2, i02 = rg * gb - gg * rb, i11 = rr * bb2 - rb * rb, i12 = rb * rg - rr * gb, i22 = rr * gg - rg * rg, det = rr * i00 + rg * i01 + rb * i02;
+    const k = Math.abs(det) > 1e-12 ? 1 / det : 0;
+    aR[i] = (i00 * cR + i01 * cG + i02 * cB) * k; aG[i] = (i01 * cR + i11 * cG + i12 * cB) * k; aB[i] = (i02 * cR + i12 * cG + i22 * cB) * k;
+    b[i] = mp[i] - aR[i] * mR[i] - aG[i] * mG[i] - aB[i] * mB[i];
+  }
+  const maR = bb(aR), maG = bb(aG), maB = bb(aB), mb = bb(b), q = new Float32Array(n);
+  for (let i = 0; i < n; i++) q[i] = clamp(maR[i] * R[i] + maG[i] * G[i] + maB[i] * B[i] + mb[i], 0, 1);
+  return q;
+}
+// a MASK_RES raster <-> a float grid of any size
+function rasterToGrid(ras, w, h) {
+  const q = new Float32Array(w * h), M = MASK_RES;
+  for (let y = 0; y < h; y++) { const fy = (y + 0.5) / h * M - 0.5, y0 = clamp(Math.floor(fy), 0, M - 1), y1 = Math.min(M - 1, y0 + 1), ty = clamp(fy - y0, 0, 1);
+    for (let x = 0; x < w; x++) { const fx = (x + 0.5) / w * M - 0.5, x0 = clamp(Math.floor(fx), 0, M - 1), x1 = Math.min(M - 1, x0 + 1), tx = clamp(fx - x0, 0, 1);
+      q[y * w + x] = ((ras[y0 * M + x0] * (1 - tx) + ras[y0 * M + x1] * tx) * (1 - ty) + (ras[y1 * M + x0] * (1 - tx) + ras[y1 * M + x1] * tx) * ty) / 255; } }
+  return q;
+}
+function gridToRaster(q, w, h) {   // area average when the grid is finer than the raster, bilinear when coarser
+  if (w <= MASK_RES && h <= MASK_RES) return upsampleMask(q, w, h);
+  const M = MASK_RES, out = new Uint8Array(M * M), sx = w / M, sy = h / M;
+  for (let y = 0; y < M; y++) { const ya = Math.floor(y * sy), yb = Math.max(ya + 1, Math.floor((y + 1) * sy));
+    for (let x = 0; x < M; x++) { const xa = Math.floor(x * sx), xb = Math.max(xa + 1, Math.floor((x + 1) * sx)); let s = 0, c = 0;
+      for (let yy = ya; yy < Math.min(h, yb); yy++) for (let xx = xa; xx < Math.min(w, xb); xx++) { s += q[yy * w + xx]; c++; }
+      out[y * M + x] = Math.round(clamp(c ? s / c : 0, 0, 1) * 255); } }
+  return out;
+}
+// refine a rough raster: only the band around its edge is re-solved, against the full-resolution colours
+// a wide band: re-decide every pixel near the edge by which side reaches it more cheaply, travel being dear across
+// the picture's edges (a roofline, a sleeve); fixes a rough mask that is tens of pixels out, not just its anti-aliasing
+function bandSolve(R, G, B, w, h, hard, W) {
+  const n = w * h, near = boxBlur(hard, w, h, W), band = new Uint8Array(n), cost = new Float32Array(n), fgS = [], bgS = [], block = new Uint8Array(n).fill(1);
+  for (let i = 0; i < n; i++) band[i] = near[i] > 0.002 && near[i] < 0.998 ? 1 : 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (band[i]) { block[i] = 0; continue; }
+    const nb = (x > 0 && band[i - 1]) || (x < w - 1 && band[i + 1]) || (y > 0 && band[i - w]) || (y < h - 1 && band[i + w]); if (nb) { block[i] = 0; (hard[i] ? fgS : bgS).push(i); } }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (block[i]) continue; const r = x < w - 1 ? i + 1 : i, d = y < h - 1 ? i + w : i;
+    const g = Math.max(Math.abs(R[r] - R[i]) + Math.abs(G[r] - G[i]) + Math.abs(B[r] - B[i]), Math.abs(R[d] - R[i]) + Math.abs(G[d] - G[i]) + Math.abs(B[d] - B[i])) * 0.6;
+    cost[i] = 0.004 + g * 1.2 + g * g * 60; }
+  if (!fgS.length || !bgS.length) return hard;
+  const Df = geodesic(cost, w, h, fgS, block), Db = geodesic(cost, w, h, bgS, block), out = hard.slice();
+  for (let i = 0; i < n; i++) if (band[i]) out[i] = Df[i] < Db[i] ? 1 : 0;
+  return out;
+}
+function refineRaster(img, ras, o) {
+  o = o || {}; const T = performance.now(), { R, G, B, w, h } = refinePlanes(img), n = w * h, m = rasterToGrid(ras, w, h);
+  let hard = new Float32Array(n); for (let i = 0; i < n; i++) hard[i] = m[i] > 0.5 ? 1 : 0;
+  if (o.wide) hard = bandSolve(R, G, B, w, h, hard, Math.max(3, Math.round(o.wide * Math.max(w, h))));
+  const band = Math.max(2, Math.round((o.band || 1) * Math.max(w, h) / 160)), near = boxBlur(hard, w, h, band);
+  const q = guidedRGB(R, G, B, hard, w, h, Math.max(2, Math.round(Math.max(w, h) / 320)), o.eps || 0.0012);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const edge = near[i] > 0.01 && near[i] < 0.99;
+    out[i] = edge ? clamp((q[i] - 0.5) * 1.8 + 0.5, 0, 1) : hard[i];
+  }
+  __last.refine = { w, h, band, wide: o.wide || 0, ms: Math.round(performance.now() - T) };
+  return gridToRaster(out, w, h);
+}
+// feather and edge shift, always from the mask's refined base so they can be moved back and forth
+function applyEdge(m) {
+  if (!m.base) m.base = m.raster; const M = MASK_RES, n = M * M, s = m.edgeShift || 0, f = m.edgeFeather || 0;
+  if (!s && !f) { m.raster = m.base; uploaded = []; return; }
+  let g = new Float32Array(n); for (let i = 0; i < n; i++) g[i] = m.base[i] / 255;
+  if (s) { const r = Math.max(1, Math.round(Math.abs(s) / 50 * M / 48)); g = boxBlur(g, M, M, r); const t = 0.5 - s / 100 * 0.9, k = 1 / 0.18; for (let i = 0; i < n; i++) g[i] = clamp((g[i] - t) * k + 0.5, 0, 1); }
+  if (f) { const r = Math.max(1, Math.round(f / 100 * M / 30)); g = boxBlur(boxBlur(g, M, M, r), M, M, r); }
+  const out = new Uint8Array(n); for (let i = 0; i < n; i++) out[i] = Math.round(g[i] * 255); m.raster = out; uploaded = [];
+}
+function refineSel() {
+  const m = selMask(); if (!m || !m.raster || !GL) return false;
+  busy(true, 'Refining the edge', 0.5);
+  try { m.base = refineRaster(S.cur, m.base || m.raster); applyEdge(m); m.refined = true; } finally { busy(false); }
+  invalidate(1); syncAll(); commit('Refine edge: ' + m.name); return true;
+}
+// a rough mask becomes a refined, editable mask
+function placeRefined(ras, name, adj) {
+  if (P.masks.length >= MAXM) { toast('A photo can carry ' + MAXM + ' masks. Delete one to add another.'); return null; }
+  const m = newMask('brush', { name: String(name || 'Selection').slice(0, 40), raster: ras }); m.base = ras; m.refined = true; m.edgeShift = 0; m.edgeFeather = 0; if (adj) Object.assign(m.adj, adj);
+  P.masks.push(m); S.sel = P.masks.length - 1; S.overlay = true; uploaded = []; showMasksPanel(); syncAll(); invalidate(1); commit('Select: ' + m.name); return m;
+}
+// ---- skin: warm, low-chroma, smooth tones, soft membership, then refined ----------------------------------------
+function skinMask(img) {
+  const { Y, L, A, B, w, h } = proxyPlanes(img), n = w * h, s = new Float32Array(n);
+  const tri = (v, a, b, c, d) => v <= a || v >= d ? 0 : v < b ? (v - a) / (b - a) : v <= c ? 1 : (d - v) / (d - c);
+  for (let i = 0; i < n; i++) { const C = Math.hypot(A[i], B[i]); let hd = Math.atan2(B[i], A[i]) * 180 / Math.PI; if (hd < 0) hd += 360;
+    s[i] = tri(hd, 28, 34, 50, 56) * tri(C, 0.025, 0.04, 0.1, 0.125) * tri(L[i], 0.5, 0.62, 0.92, 0.97); }
+  // second pass: learn this person's skin from the surest pixels (a, b mean and spread), and keep what is close to it
+  let sw = 0, ma = 0, mb = 0; for (let i = 0; i < n; i++) if (s[i] > 0.8) { sw += s[i]; ma += A[i] * s[i]; mb += B[i] * s[i]; }
+  if (sw > n * 0.002) { ma /= sw; mb /= sw; let vaa = 0, vab = 0, vbb = 0; for (let i = 0; i < n; i++) if (s[i] > 0.8) { const da = A[i] - ma, db = B[i] - mb; vaa += da * da * s[i]; vab += da * db * s[i]; vbb += db * db * s[i]; }
+    vaa = vaa / sw + 2e-5; vab /= sw; vbb = vbb / sw + 2e-5; const det = vaa * vbb - vab * vab, k2 = 2.4 * 2.4;
+    for (let i = 0; i < n; i++) { if (!s[i]) continue; const da = A[i] - ma, db = B[i] - mb, d2 = (vbb * da * da - 2 * vab * da * db + vaa * db * db) / det; s[i] *= Math.exp(-0.5 * d2 / k2) > 0.35 ? 1 : 0; }
+    __last.skinModel = { a: +ma.toFixed(3), b: +mb.toFixed(3), sa: +Math.sqrt(vaa).toFixed(4), sb: +Math.sqrt(vbb).toFixed(4) }; }
+  const sm = boxBlur(s, w, h, 1), bin = new Uint8Array(n); for (let i = 0; i < n; i++) bin[i] = sm[i] > 0.4 ? 1 : 0;
+  // smooth areas only: skin has little fine texture at this scale
+  const grad = new Float32Array(n); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; grad[i] = Math.abs(Y[i + 1] - Y[i - 1]) + Math.abs(Y[i + w] - Y[i - w]); }
+  const tex = boxBlur(grad, w, h, 2); for (let i = 0; i < n; i++) if (tex[i] > 0.35) bin[i] = 0;
+  // keep the blobs that matter (a face and hands): at least a sixth of the biggest, and not specks
+  const lab = new Int32Array(n), sizes = [0], q = new Int32Array(n); let Ln = 0;
+  for (let st = 0; st < n; st++) { if (!bin[st] || lab[st]) continue; Ln++; let qh = 0, qt = 0, c = 0; q[qt++] = st; lab[st] = Ln;
+    while (qh < qt) { const i = q[qh++], x = i % w; c++; for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && bin[j] && !lab[j]) { lab[j] = Ln; q[qt++] = j; } }
+    sizes.push(c); }
+  const mx = Math.max(1, ...sizes), g = new Float32Array(n); let cover = 0;
+  for (let i = 0; i < n; i++) { g[i] = bin[i] && sizes[lab[i]] >= Math.max(mx / 14, n * 0.0008) ? 1 : 0; cover += g[i]; }
+  const fill = boxBlur(boxBlur(g, w, h, 2), w, h, 2); for (let i = 0; i < n; i++) g[i] = fill[i] > 0.42 ? 1 : 0;   // close small holes (eyes, lips stay out only if large)
+  return { raster: upsampleMask(g, w, h), cover: cover / n };
+}
+function addDetected(kind) {
+  if (!S.cur || !GL) return null; let r = null, name = kind;
+  if (kind === 'skin') { r = skinMask(S.cur); name = 'Skin'; if (r.cover < 0.003) { toast('No skin tones found in this photo'); return null; } }
+  else if (kind === 'sky') { r = skyMask(S.cur); name = 'Sky'; if (r.cover < 0.01) { toast('No sky found in this photo'); return null; } }
+  else if (kind === 'subject') { r = subjectMask(S.cur); name = 'Subject'; if (r.cover < 0.01) { toast('No clear subject found'); return null; } }
+  busy(true, 'Refining the edge', 0.5); let ras; try { ras = refineRaster(S.cur, r.raster, { wide: kind === 'skin' ? 0 : 0.01 }); } finally { busy(false); }
+  const m = placeRefined(ras, name); if (m) toast(name + ': ' + Math.round(maskCover(ras) * 100) + '% of the frame, edges refined. ' + (isPhone() ? 'Paint or Erase to fix it.' : 'Paint to add, Alt-paint to remove.'), 2800); return m;
+}
+const maskCover = ras => { let s = 0; for (let i = 0; i < ras.length; i++) s += ras[i]; return s / ras.length / 255; };
+// ---- the refine brush: paint roughly, the stroke's area snaps to the picture's edges when you lift ----------------
+function snapStroke(m, pre, path) {
+  if (!m || !pre || !m.raster || !GL) return;
+  const M = MASK_RES, cur = m.raster; let x0 = M, y0 = M, x1 = -1, y1 = -1, any = 0;
+  for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) { const i = y * M + x; if (Math.abs(cur[i] - pre[i]) > 8) { any++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  if (!any) return;
+  // work in the stroke's box: the brush path is the seed, travel is cheap in smooth tones and dear across an edge,
+  // and what the stroke covered beyond a real edge is given back
+  x0 = Math.max(0, x0 - 2); y0 = Math.max(0, y0 - 2); x1 = Math.min(M - 1, x1 + 2); y1 = Math.min(M - 1, y1 + 2);
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, n = w * h, { R, G, B, w: pw, h: ph } = refinePlanes(S.cur), col = new Float32Array(n * 3), foot = new Uint8Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const sx = Math.min(pw - 1, Math.floor((x + x0 + 0.5) / M * pw)), sy = Math.min(ph - 1, Math.floor((y + y0 + 0.5) / M * ph)), j = sy * pw + sx, i = y * w + x;

@@ -1,0 +1,599 @@
+// ---- drawn on the overlay ---------------------------------------------------------------------------------
+function drawDirect() {
+  const x = ovx, d = DPR(); x.save(); x.setTransform(d, 0, 0, d, 0, 0);
+  drawFrameOverlay(x);
+  const g = S.touch;
+  if (g) {
+    if (g.mode === 'color' && g.ov) { const r = viewRect(), pulse = 0.42 + 0.18 * Math.sin(performance.now() / 180); x.save(); x.globalAlpha = pulse; x.imageSmoothingEnabled = true; x.drawImage(g.ov, r[0], r[1], r[2], r[3]); x.restore(); }
+    const t = performance.now(), rr = 30 + 6 * Math.sin(t / 220);
+    x.lineWidth = 3; x.strokeStyle = 'rgba(0,0,0,.45)'; x.beginPath(); x.arc(g.x0, g.y0, rr, 0, 7); x.stroke();
+    x.lineWidth = 1.5; x.strokeStyle = '#fff'; x.beginPath(); x.arc(g.x0, g.y0, rr, 0, 7); x.stroke();
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(g.x0, g.y0, 2.5, 0, 7); x.fill();
+    if (g.moved) { x.setLineDash([3, 4]); x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = 1; x.beginPath(); x.moveTo(g.x0, g.y0); x.lineTo(g.x, g.y); x.stroke(); x.setLineDash([]); x.beginPath(); x.arc(g.x, g.y, 5, 0, 7); x.stroke(); }
+    readoutFor(g); schedule();
+  }
+  if (S.tool === 'paint' && hover && !(gest && gest.kind === 'paint' && coarse)) { const rp = S.paint.size / 100 * Math.max(S.cur.w, S.cur.h) * 0.25, r = viewRect();
+    const R = Math.max(3, rp * r[2] / fullOut()[0]); x.strokeStyle = 'rgba(0,0,0,.55)'; x.lineWidth = 3; x.beginPath(); x.arc(hover[0], hover[1], R, 0, 7); x.stroke();
+    x.strokeStyle = S.paint.mode === 'light' ? '#fff3dc' : '#bcd0ff'; x.lineWidth = 1.2; x.beginPath(); x.arc(hover[0], hover[1], R, 0, 7); x.stroke(); }
+  const tr = S.trail || (gest && gest.kind === 'paint' ? gest : null);
+  if (tr && tr.trail && tr.trail.length > 1) { const now = performance.now(), fade = tr.fade ? clamp(1 - (now - tr.fade) / 500, 0, 1) : 1;
+    if (fade <= 0) S.trail = null; else { x.save(); x.globalCompositeOperation = 'lighter'; x.lineCap = 'round'; x.lineJoin = 'round';
+      for (let i = 1; i < tr.trail.length; i++) { const a = tr.trail[i - 1], b = tr.trail[i], age = clamp(1 - (now - b[2]) / 700, 0, 1) * fade; if (age <= 0) continue;
+        x.strokeStyle = S.paint.mode === 'light' ? 'rgba(255,226,170,' + (0.5 * age).toFixed(3) + ')' : 'rgba(120,160,255,' + (0.45 * age).toFixed(3) + ')'; x.lineWidth = 2 + 6 * age; x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); }
+      x.restore(); schedule(); } }
+  if (S.loupe && loupeCv) { const R = 84, lx = clamp(S.loupe.x - 70, R + 6, viewSize()[0] - R - 6), ly = clamp(S.loupe.y - 110, R + 6, viewSize()[1] - R - 6);
+    x.save(); x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = 18; x.fillStyle = '#000'; x.beginPath(); x.arc(lx, ly, R + 2, 0, 7); x.fill(); x.restore();
+    x.save(); x.beginPath(); x.arc(lx, ly, R, 0, 7); x.clip(); x.imageSmoothingEnabled = false; x.drawImage(loupeCv, lx - R, ly - R, R * 2, R * 2); x.restore();
+    x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.arc(lx, ly, R, 0, 7); x.stroke();
+    x.font = '600 10px ' + MONO_STACK; x.fillStyle = 'rgba(0,0,0,.65)'; x.fillRect(lx - 18, ly + R - 22, 36, 15); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('100%', lx, ly + R - 14.5); }
+  drawTiltGuide(x); drawSteer(x);
+  x.restore();
+}
+function drawTiltGuide(x) {
+  if (!(S.stool === 'fx' && S.sctl.fx === 'tilt' && P.tilt > 0)) return; const r = viewRect(), cy = r[1] + r[3] * P.tiltPos / 100, a = P.tiltAngle * Math.PI / 180, half = (0.04 + P.tiltWidth / 100 * 0.6) / 2 * r[3];
+  x.save(); x.translate(r[0] + r[2] / 2, cy); x.rotate(a); x.setLineDash([6, 5]); x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = 1;
+  for (const s of [-1, 1]) { x.beginPath(); x.moveTo(-r[2], s * half); x.lineTo(r[2], s * half); x.stroke(); } x.setLineDash([]); x.fillStyle = '#fff'; x.beginPath(); x.arc(0, 0, 5, 0, 7); x.fill(); x.restore();
+}
+
+// ---- gesture dispatch, called from the photo's pointer handlers --------------------------------------
+function directDown(e, x, y) {
+  const simple = appEl.dataset.mode === 'simple';
+  if (S.tool === 'target') { if (!GL) return { kind: 'none' }; return targetStart(x, y) || { kind: 'none' }; }
+  if (S.tool === 'paint') return paintStart(x, y, e) || { kind: 'none' };
+  if (S.tool === 'object') { const r = viewRect(), u = (x - r[0]) / r[2], v = (y - r[1]) / r[3]; if (u >= 0 && u <= 1 && v >= 0 && v <= 1) objectAt(u, v); return { kind: 'none' }; }
+  if (S.tool === 'frame') { const h = [...textHits].reverse().find(t => x >= t.r[0] && x <= t.r[0] + t.r[2] && y >= t.r[1] && y <= t.r[1] + t.r[3]);
+    if (h) { const f = frameOnScreen(), o = f ? f.o : viewRect(); S.textSel = h.i; S.fsub = 'text'; S.syncFrameSub && S.syncFrameSub(); syncAll(); return { kind: 'text', i: h.i, x0: x, y0: y, p0: [P.text[h.i].x, P.text[h.i].y], o, moved: false }; }
+    if (S.textSel >= 0 && S.fsub === 'text') { S.textSel = -1; S.fsub = 'style'; S.syncFrameSub && S.syncFrameSub(); syncAll(); schedule(); } }
+  if (S.tool === 'view' || S.tool === 'frame') {
+    if (simple && S.stool === 'fx' && S.sctl.fx === 'tilt' && P.tilt > 0) return { kind: 'tilt', y0: y, x0: x, p0: P.tiltPos, moved: false };
+    // a look is on: a drag steers it (sideways strength, up and down its mood); a still hold of 180 ms still compares
+    if (simple && S.zoom == null && S.stool === 'looks' && P.look !== 'none' && !(S.cur && S.cur.kind === 'demo' && S.intro)) { const g = { kind: 'steerwait', x0: x, y0: y, x, y, t0: performance.now() }; g.t = setTimeout(() => { if (gest === g && Math.hypot(g.x - g.x0, g.y - g.y0) <= 8) { g.kind = 'wipe'; wipeStart(g.x, g.y); } }, 180); return g; }
+    if (simple && S.zoom == null) { const g = { kind: 'wipewait', x0: x, y0: y, x, y }; g.t = setTimeout(() => { if (gest === g) { g.kind = 'wipe'; wipeStart(g.x, g.y); } }, 180); return g; }
+    if (!simple && S.zoom == null && S.tool === 'view' && GL) { const g = { kind: 'hold', x0: x, y0: y, loupe: false }; g.t = setTimeout(() => { if (gest === g) { g.loupe = true; loupeAt(g.x0, g.y0); } }, 380); return g; }
+  }
+  return null;
+}
+function directMove(g, x, y, e) {
+  if (!g) return false;
+  switch (g.kind) {
+    case 'wipe': wipeMove(x, y); return true;
+    case 'wipewait': g.x = x; g.y = y; if (Math.hypot(x - g.x0, y - g.y0) > 10) { clearTimeout(g.t); g.kind = 'none'; } return true;
+    case 'steerwait': g.x = x; g.y = y; if (Math.hypot(x - g.x0, y - g.y0) > 8) { clearTimeout(g.t); steerBegin(g); steerMove(g, x, y); } return true;
+    case 'steer': steerMove(g, x, y); return true;
+    case 'wipe2': return true;
+    case 'target': targetMove(g, x, y); return true;
+    case 'paint': paintMove(g, x, y, e); return true;
+    case 'none': return true;
+    case 'text': { const t = P.text[g.i]; if (!t) return true; g.moved = true; t.x = clamp(g.p0[0] + (x - g.x0) / g.o[2], 0.02, 0.98); t.y = clamp(g.p0[1] + (y - g.y0) / g.o[3], 0.03, 0.97);
+      if (Math.abs(t.x - 0.5) < 0.012) t.x = 0.5; schedule(); return true; }
+    case 'tilt': { const r = viewRect(); g.moved = true; P.tiltPos = clamp(Math.round(g.p0 + (y - g.y0) / r[3] * 100), 0, 100); invalidate(2); syncAll(); return true; }
+    case 'hold': if (g.loupe) { loupeAt(x, y); g.x0 = x; g.y0 = y; } else if (Math.hypot(x - g.x0, y - g.y0) > 6) { clearTimeout(g.t); g.kind = 'none'; } return true;
+  }
+  return false;
+}
+function directUp(g) {
+  if (!g) return false;
+  switch (g.kind) {
+    case 'wipe': case 'wipe2': wipeEnd(); return true;
+    case 'wipewait': clearTimeout(g.t); return true;
+    case 'steerwait': clearTimeout(g.t); steerTap(g); return true;
+    case 'steer': steerEnd(g); return true;
+    case 'target': targetEnd(g); return true;
+    case 'paint': paintEnd(g); return true;
+    case 'text': if (g.moved) commit('Text moved'); return true;
+    case 'tilt': if (g.moved) commit('Focus line moved'); return true;
+    case 'hold': clearTimeout(g.t); if (g.loupe) { S.loupe = null; invalidate(1); } return true;
+    case 'none': return true;
+  }
+  return false;
+}
+// ============================================================================
+// S1. Steerable looks. With a look on, a drag on the photo steers it: sideways is the strength, up and down is the
+// look's mood (a second axis per family, MOODS in the model). A small pad follows the finger; a double tap resets.
+// A still hold (180 ms) still compares with the original, and two fingers still pinch. The values are P.lookAmt and
+// P.lookMood, so they travel in the recipe, share links and presets.
+// ============================================================================
+function steerBegin(g) {
+  const [vw, vh] = viewSize(); g.kind = 'steer'; g.a0 = P.lookAmt; g.m0 = P.lookMood || 0; g.sx = Math.max(220, vw * 0.7); g.sy = Math.max(200, vh * 0.55);
+  g.x0 = g.x; g.y0 = g.y;   // no jump: start from where the drag was recognised
+  S.steer = { x: g.x, y: g.y, show: 1 }; cancelTweens && cancelTweens();
+}
+function steerMove(g, x, y) {
+  const dx = x - g.x0, dy = y - g.y0;
+  const a = clamp(Math.round(g.a0 + dx / g.sx * 100), 0, 100), m = clamp(Math.round(g.m0 - dy / g.sy * 200), -100, 100);
+  // a soft detent at 70% strength and at mood 0
+  P.lookAmt = Math.abs(a - LOOK_AMT0) <= 2 ? LOOK_AMT0 : a; P.lookMood = Math.abs(m) <= 4 ? 0 : m;
+  S.steer = { x, y, show: 1 }; invalidate(1); syncAll(); schedule();
+}
+function steerEnd(g) {
+  S.steer = null; schedule();
+  if (P.lookAmt !== g.a0 || (P.lookMood || 0) !== g.m0) commit('Steer ' + lookById(P.look).name + ': ' + P.lookAmt + '%, ' + moodWord());
+}
+function moodWord() { const M = moodOf(lookById(P.look)), m = P.lookMood || 0; return m === 0 ? 'mood 0' : (m > 0 ? M.up : M.down).toLowerCase() + ' ' + Math.abs(m); }
+function steerable() { return appEl.dataset.mode === 'simple' && S.zoom == null && S.stool === 'looks' && P.look !== 'none' && S.tool === 'view'; }
+// a double tap on a steered look resets strength and mood (on an unsteered look it still zooms, as everywhere else)
+function steerResetTap() {
+  if (!steerable() || (P.lookAmt === LOOK_AMT0 && !P.lookMood)) return false;
+  P.lookAmt = LOOK_AMT0; P.lookMood = 0; invalidate(1); syncAll(); commit('Steer reset'); hint('Back to ' + LOOK_AMT0 + '%, mood 0', 1200); return true;
+}
+function steerTap(g) {}
+function topClear() { const t = $('#top'), v = viewEl.getBoundingClientRect(); if (!t) return 0; const r = t.getBoundingClientRect(); return Math.max(0, r.bottom - v.top); }
+function drawSteer(x) {
+  const st = S.steer; if (!st) return; const L = lookById(P.look), M = moodOf(L), [vw, vh] = viewSize();
+  const W = 136, H = 140, top = topClear() + 8, px = clamp(st.x - W / 2, 8, vw - W - 8);
+  let py = st.y - H - 26 - 46; if (py < top) py = st.y + 46; py = clamp(py, top, vh - H - 34);   // above the finger, or below it near the top bar
+  x.save(); x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 18; x.fillStyle = 'rgba(14,14,14,.74)'; x.beginPath(); rrect(x, px, py, W, H + 26, 16); x.fill(); x.restore();
+  x.save(); x.strokeStyle = 'rgba(255,255,255,.14)'; x.lineWidth = 1; const ix = px + 14, iy = py + 20, iw = W - 28, ih = H - 40;
+  x.beginPath(); x.moveTo(ix + iw * LOOK_AMT0 / 100 + .5, iy); x.lineTo(ix + iw * LOOK_AMT0 / 100 + .5, iy + ih); x.moveTo(ix, iy + ih / 2 + .5); x.lineTo(ix + iw, iy + ih / 2 + .5); x.stroke();
+  x.strokeStyle = 'rgba(255,255,255,.3)'; x.beginPath(); rrect(x, ix, iy, iw, ih, 8); x.stroke();
+  const dx = ix + iw * P.lookAmt / 100, dy = iy + ih * (0.5 - (P.lookMood || 0) / 200);
+  const gr = x.createRadialGradient(dx, dy, 0, dx, dy, 22); gr.addColorStop(0, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.beginPath(); x.arc(dx, dy, 22, 0, 7); x.fill();
+  x.fillStyle = '#fff'; x.beginPath(); x.arc(dx, dy, 6, 0, 7); x.fill();
+  x.font = '500 10px Inter, system-ui, sans-serif'; x.fillStyle = 'rgba(255,255,255,.62)'; x.textAlign = 'center'; x.textBaseline = 'top';
+  x.fillText(M.up, px + W / 2, py + 5); x.fillText(M.down, px + W / 2, iy + ih + 5);
+  x.font = '600 12px Inter, system-ui, sans-serif'; x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(L.name + '  ' + P.lookAmt + '%', px + W / 2, py + H + 12);
+  x.restore();
+}
+// the first time a look is on in Simple, say once that the photo itself steers it
+syncers.push(() => { if (P.look !== 'none' && appEl.dataset.mode === 'simple' && S.stool === 'looks' && !S.intro && !$('#invite:not([hidden])') && !store.get('steerHint', false)) { store.set('steerHint', true); setTimeout(() => hint('Drag on the photo to steer the look: sideways strength, up and down ' + moodOf(lookById(P.look)).up.toLowerCase() + ' or ' + moodOf(lookById(P.look)).down.toLowerCase(), 3600), 900); } });
+// ============================================================================
+// Claude where a human editor would want a second pair of eyes, and the
+// classical machinery under it that works without Claude:
+//  - growRegion: edge-aware selection grown from seed points (geodesic
+//    distance in OKLab, guided-filter edges). Claude supplies the seeds from a
+//    small rendition ("the red car"), or you tap the object yourself.
+//  - lookTransfer: the grade of a reference photo, measured statistically and
+//    written into the recipe (curve, grading wheels, colour mixer, grain).
+//  - critique cards, culling, alt text and captions, preset names.
+// Every call: an explicit tap, said on screen when an image goes, no retries.
+// ============================================================================
+const CL = { cool: 0, busy: false };
+const claudeOK = () => !!S.sample;
+function syncClaudeUI() { document.querySelectorAll('[data-claude]').forEach(e => { e.hidden = !S.sample; });
+  const b = $('#b-claude'); if (b) { b.querySelector('span').textContent = S.sample ? 'Claude' : 'Fix it'; b.title = S.sample ? 'Claude: fix it, versions, ideas, or ask (/)' : 'Fix it: an automatic edit worked out here, without Claude'; b.setAttribute('aria-label', S.sample ? 'Claude' : 'Fix it (automatic, without Claude)'); } }
+const CL_ERR = {
+  rate_limited: 'Claude is busy for this view. Give it a moment, then try again.',
+  refused: 'Claude would not do that one.',
+  prompt_too_large: 'That was too much to send in one go.',
+  image_rejected: 'That image could not be sent.',
+  images_unavailable: 'This view cannot send images to Claude.',
+  invalid_json: 'Claude’s answer was not usable. Try again.',
+  session_expired: 'Your Claude session has expired. Reload to sign in again.',
+  empty_completion: 'Claude sent an empty answer. Try again.',
+  upstream_error: 'Claude is not answering right now. Try again in a moment.'
+};
+// one guarded call: limits check for images, a cool-down after rate limits, absence handled once
+async function claudeJSON(prompt, o) {
+  o = o || {}; if (!S.sample) throw { code: 'not_granted' };
+  if (Date.now() < CL.cool) throw { code: 'rate_limited', soft: true };
+  const sample = S.sample, opts = { signal: o.signal };
+  if (o.tier) opts.modelTier = o.tier;
+  if (o.images) {
+    let lim = null; try { lim = await sample.limits(); } catch (e) {}
+    if (!lim || !lim.images) throw { code: 'images_unavailable' };
+    const n = Math.max(1, lim.images.maxCount || 1); opts.images = Array.isArray(o.images) ? o.images.slice(0, n) : o.images;
+  }
+  if (o.onText) opts.onText = o.onText;
+  try { return await sample.json(prompt, opts); }
+  catch (e) {
+    const code = e && e.code;
+    if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(code)) { S.sample = null; showAsk(false); syncClaudeUI(); toast('Claude is not available here. Everything else still works.', 3400); }
+    if (code === 'rate_limited') CL.cool = Date.now() + 20000;
+    throw e;
+  }
+}
+const clMsg = e => (e && e.code === 'cancelled') ? 'Stopped.' : (CL_ERR[e && e.code] || CL_ERR.upstream_error);
+const sendNote = long => 'A ' + long + ' px copy of this photo is sent to Claude. The original stays on this device.';
+const P1000 = v => clamp(Number(v) / 1000, 0, 1);
+
+// ---- edge-aware region growing ---------------------------------------------------------------------
+function sourcePixels(img, long) {
+  const s = long / Math.max(img.w, img.h), w = Math.max(16, Math.round(img.w * s)), h = Math.max(16, Math.round(img.h * s));
+  if (GL && img.src) return { px: E.readSource(img.src, w, h), w, h };
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img.bitmap, 0, 0, w, h);
+  return { px: x.getImageData(0, 0, w, h).data, w, h };
+}
+// output uv (what you see) -> source uv (what the mask grid covers)
+function outToSrc(u, v) { const M = geoMatrix(S.cur, P.geo); const s = m3ap(M, u, v); return [clamp(s[0], 0, 1), clamp(s[1], 0, 1)]; }
+function geodesic(cost, w, h, seeds, block) {
+  // Dijkstra with an indexed binary heap (decrease-key), so the heap never holds more than one entry per pixel
+  const n = w * h, D = new Float32Array(n).fill(1e9), H = new Int32Array(n), pos = new Int32Array(n).fill(-1); let hn = 0;
+  const sw = (a, b) => { const t = H[a]; H[a] = H[b]; H[b] = t; pos[H[a]] = a; pos[H[b]] = b; };
+  const up = k => { while (k > 0) { const p = (k - 1) >> 1; if (D[H[p]] <= D[H[k]]) break; sw(p, k); k = p; } };
+  const down = k => { for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < hn && D[H[l]] < D[H[m]]) m = l; if (r < hn && D[H[r]] < D[H[m]]) m = r; if (m === k) break; sw(m, k); k = m; } };
+  const set = (i, d) => { D[i] = d; if (pos[i] < 0) { H[hn] = i; pos[i] = hn; up(hn++); } else up(pos[i]); };
+  for (const i of seeds) if (i >= 0 && i < n && !(block && block[i]) && D[i] > 0) set(i, 0);
+  while (hn > 0) {
+    const i = H[0]; hn--; pos[i] = -2; if (hn > 0) { H[0] = H[hn]; pos[H[0]] = 0; down(0); }
+    const d = D[i], x = i % w;
+    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i + w < n ? i + w : -1]) {
+      if (j < 0 || pos[j] === -2 || (block && block[j])) continue; const nd = d + 0.5 * (cost[i] + cost[j]); if (nd < D[j]) set(j, nd);
+    }
+  }
+  return D;
+}
+// fg / bg: [[u,v]] source uv; boxes: [[u0,v0,u1,v1]] source uv. Returns {q (soft 0..1 grid), Df, w, h, cover}
+function growRegion(img, fg, bg, boxes) {
+  const { px, w, h } = sourcePixels(img, 420), n = w * h;
+  const L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n), Y = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const r = toLin(px[i * 4] / 255), g = toLin(px[i * 4 + 1] / 255), b = toLin(px[i * 4 + 2] / 255), o = oklab(r, g, b); L[i] = o[0]; A[i] = o[1] * 1.6; B[i] = o[2] * 1.6; Y[i] = px[i * 4 + 1] / 255; }
+  // a local edge strength per pixel: big colour steps are expensive to cross
+  const cost = new Float32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, r = x < w - 1 ? i + 1 : i, d = y < h - 1 ? i + w : i;
+    const g1 = Math.hypot(L[r] - L[i], A[r] - A[i], B[r] - B[i]), g2 = Math.hypot(L[d] - L[i], A[d] - A[i], B[d] - B[i]), g = Math.max(g1, g2);
+    cost[i] = 0.004 + g * 1.2 + g * g * 60;
+  }
+  const idx = ([u, v]) => clamp(Math.round(v * (h - 1)), 0, h - 1) * w + clamp(Math.round(u * (w - 1)), 0, w - 1);
+  let block = null;
+  const fgS = fg.map(idx), bgS = bg.map(idx);
+  if (boxes && boxes.length) {
+    // everything well outside the boxes is background; the ring just outside them seeds it
+    block = new Uint8Array(n).fill(1);
+    for (const [u0, v0, u1, v1] of boxes) { const mx = (u1 - u0) * 0.06 + 0.01, my = (v1 - v0) * 0.06 + 0.01, x0 = clamp(Math.floor((u0 - mx) * w), 0, w - 1), x1 = clamp(Math.ceil((u1 + mx) * w), 0, w - 1), y0 = clamp(Math.floor((v0 - my) * h), 0, h - 1), y1 = clamp(Math.ceil((v1 + my) * h), 0, h - 1);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) block[y * w + x] = 0;
+      for (const [cu, cv] of [[(u0 + u1) / 2, (v0 + v1) / 2], [u0 + (u1 - u0) * 0.35, (v0 + v1) / 2], [u0 + (u1 - u0) * 0.65, (v0 + v1) / 2], [(u0 + u1) / 2, v0 + (v1 - v0) * 0.35], [(u0 + u1) / 2, v0 + (v1 - v0) * 0.65]]) if (!fg.length) fgS.push(idx([cu, cv])); }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (block[i]) continue; const edge = (x > 0 && block[i - 1]) || (x < w - 1 && block[i + 1]) || (y > 0 && block[i - w]) || (y < h - 1 && block[i + w]) || x === 0 || y === 0 || x === w - 1 || y === h - 1; if (edge) bgS.push(i); }
+  }
+  if (!bgS.length) { // no background hint: the frame's border, away from the seeds
+    const far = i => fg.every(([u, v]) => Math.hypot((i % w) / w - u, Math.floor(i / w) / h - v) > 0.18);
+    for (let x = 0; x < w; x += 3) { if (far(x)) bgS.push(x); if (far((h - 1) * w + x)) bgS.push((h - 1) * w + x); }
+    for (let y = 0; y < h; y += 3) { if (far(y * w)) bgS.push(y * w); if (far(y * w + w - 1)) bgS.push(y * w + w - 1); }
+  }
+  const Df = geodesic(cost, w, h, fgS, block), Db = geodesic(cost, w, h, bgS, null);
+  const g = new Float32Array(n); let cov = 0;
+  for (let i = 0; i < n; i++) { const a = Df[i], b = Db[i]; const p = (block && block[i]) ? 0 : b / (a + b + 1e-6); g[i] = clamp((p - 0.42) / 0.16, 0, 1); }
+  const hard = new Uint8Array(n); for (let i = 0; i < n; i++) hard[i] = g[i] > 0.5 ? 1 : 0;
+  keepLargest(hard, w, h); for (let i = 0; i < n; i++) if (!hard[i]) g[i] *= 0.15;
+  const q = finishMask(Y, g, w, h, { feather: 8 });
+  for (let i = 0; i < n; i++) cov += q[i];
+  let mx = 0; for (let i = 0; i < n; i++) if (q[i] > 0.5 && Df[i] < 1e8 && Df[i] > mx) mx = Df[i];
+  return { q, Df, w, h, cover: cov / n, maxD: mx || 1 };
+}
+// show it growing out from the seeds, then settle; the mask is a brush mask so it can be refined by hand
+function placeGrown(r, name, adj) {
+  if (P.masks.length >= MAXM) { toast('A photo can carry ' + MAXM + ' masks. Delete one to add another.'); return null; }
+  const m = newMask('brush', { name: String(name || 'Selection').slice(0, 40), raster: new Uint8Array(MASK_RES * MASK_RES) }); m.grown = true;
+  if (adj) Object.assign(m.adj, adj);
+  P.masks.push(m); const ix = P.masks.length - 1; S.sel = ix; S.overlay = true; syncAll();
+  const frames = reduceMotion ? [1] : [0.12, 0.26, 0.42, 0.6, 0.8, 1], q = r.q, D = r.Df, tmp = new Float32Array(q.length);
+  return new Promise(res => {
+    let k = 0; const step = () => {
+      const t = frames[k], lim = r.maxD * t * 1.02, soft = r.maxD * 0.08;
+      for (let i = 0; i < q.length; i++) tmp[i] = t >= 1 ? q[i] : q[i] * clamp((lim - D[i]) / soft + 1, 0, 1);
+      m.raster = upsampleMask(tmp, r.w, r.h); uploaded[ix] = null; invalidate(1); S.glowSel = null; S.sel = ix; S.glow = { t0: 0, ms: 520 };   // the selection grows as a glowing edge
+      if (++k < frames.length) setTimeout(step, 70); else { if (GL && typeof refineRaster === 'function') { m.raster = refineRaster(S.cur, m.raster); m.base = m.raster; m.refined = true; m.edgeShift = 0; m.edgeFeather = 0; uploaded[ix] = null; invalidate(1); } commit('Select: ' + m.name); res(m); }
+    };
+    step();
+  });
+}
+// tap an object (no Claude): one seed where you tap, the border as background
+function objectAt(u, v) {
+  if (!GL) return; const s = outToSrc(u, v), r = growRegion(S.cur, [s], [], null);
+  if (r.cover < 0.004 || r.cover > 0.92) { toast('Could not find a clear object there. Try the middle of it.'); return; }
+  placeGrown(r, 'Object').then(() => toast('Selected ' + Math.round(r.cover * 100) + '% of the frame. Paint or erase to refine it.', 2800));
+  setTool('view');
+}
+// select by description: Claude looks at a 512 px rendition and returns boxes and points on it
+async function selectByDescription(desc, ui) {
+  desc = String(desc || '').trim().slice(0, 120); if (!desc || !S.cur || !GL) return null;
+  const say = t => { if (ui) ui(t); };
+  say('Looking for ' + desc + '…  ' + sendNote(512));
+  let data; const [ow, oh] = outSize(S.cur, P.geo);
+  try {
+    const blob = await renditionBlob(512);
+    data = await claudeJSON('You help a photo editor make a selection mask. The attached image is a ' + ow + ' x ' + oh + ' photo. Select: "' + desc + '".\n'
+      + 'Reply with only JSON: {"found": true or false, "label": "two or three words naming what you selected", "boxes": [[x0, y0, x1, y1]], "inside": [[x, y]], "outside": [[x, y]], "polygon": [[x, y]]}. polygon is optional: an outline of the main instance, 6 to 24 points.\n'
+      + 'Coordinates are 0..1000 across the width and down the height, origin top-left. boxes: a tight box around each instance (at most 4). inside: 3 to 8 points clearly on the thing, spread over its parts. outside: 2 to 6 points just beside it that are NOT part of it. If it is not in the photo, found is false and the lists are empty.', { images: blob });
+  } catch (e) { say(clMsg(e)); return null; }
+  if (!data || typeof data !== 'object' || data.found === false) { say('Claude did not find ' + desc + ' in this photo.'); return null; }
+  const pts = a => (Array.isArray(a) ? a : []).filter(p => Array.isArray(p) && p.length >= 2 && p.every(v => Number.isFinite(Number(v)))).slice(0, 10).map(p => outToSrc(P1000(p[0]), P1000(p[1])));
+  const boxes = (Array.isArray(data.boxes) ? data.boxes : []).filter(b => Array.isArray(b) && b.length >= 4 && b.every(v => Number.isFinite(Number(v)))).slice(0, 4).map(b => {
+    const a = outToSrc(P1000(Math.min(b[0], b[2])), P1000(Math.min(b[1], b[3]))), c = outToSrc(P1000(Math.max(b[0], b[2])), P1000(Math.max(b[1], b[3])));
+    return [Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.max(a[0], c[0]), Math.max(a[1], c[1])]; }).filter(b => b[2] - b[0] > 0.004 && b[3] - b[1] > 0.004);
+  const fg = pts(data.inside), bg = pts(data.outside);
+  // an outline, when given: its box bounds the growth and points well inside it seed it
+  const poly = (Array.isArray(data.polygon) ? data.polygon : []).filter(p => Array.isArray(p) && p.length >= 2 && p.every(v => Number.isFinite(Number(v)))).slice(0, 40).map(p => outToSrc(P1000(p[0]), P1000(p[1])));
+  if (poly.length >= 3) {
+    const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]), bx = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; if (bx[2] - bx[0] > 0.004 && bx[3] - bx[1] > 0.004 && boxes.length < 4) boxes.push(bx);
+    const inside = (u, v) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > v) !== (yj > v) && u < (xj - xi) * (v - yi) / (yj - yi + 1e-9) + xi) c = !c; } return c; };
+    for (let k = 0; k < 64 && fg.length < 12; k++) { const u = bx[0] + (bx[2] - bx[0]) * ((k % 8) + 0.5) / 8, v = bx[1] + (bx[3] - bx[1]) * (Math.floor(k / 8) + 0.5) / 8; if (inside(u, v) && [[0.02, 0], [-0.02, 0], [0, 0.02], [0, -0.02]].every(([du, dv]) => inside(u + du, v + dv))) fg.push([u, v]); }
+  }
+  if (!fg.length && !boxes.length) { say('Claude’s answer had no usable points.'); return null; }
+  const r = growRegion(S.cur, fg, bg, boxes);
+  if (r.cover < 0.002) { say('The selection came out empty. Try describing it differently.'); return null; }
+  const label = typeof data.label === 'string' && data.label.trim() ? data.label.trim().slice(0, 32) : desc.slice(0, 32);
+  const m = await placeGrown(r, label.charAt(0).toUpperCase() + label.slice(1));
+  say('Selected ' + label + ' (' + Math.round(r.cover * 100) + '% of the frame). Its sliders are below; paint or erase to refine.');
+  __last.select = { desc, label, cover: r.cover, boxes: boxes.length, inside: fg.length, outside: bg.length, polygon: poly.length, refined: !!m && !!m.refined };
+  return m;
+}
+
+// ---- look from a reference photo --------------------------------------------------------------------
+function zoneStats(px, w, h) {
+  const n = w * h, Ls = new Float32Array(n), As = new Float32Array(n), Bs = new Float32Array(n), Ys = new Float32Array(n); let C = 0;
+  for (let i = 0; i < n; i++) { const r = toLin(px[i * 4] / 255), g = toLin(px[i * 4 + 1] / 255), b = toLin(px[i * 4 + 2] / 255), o = oklab(r, g, b); Ls[i] = o[0]; As[i] = o[1]; Bs[i] = o[2]; C += Math.hypot(o[1], o[2]); Ys[i] = (0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]) / 255; }
+  const ys = Float32Array.from(Ys).sort(), pc = q => ys[Math.min(n - 1, Math.floor(q * n))];
+  const ls = Float32Array.from(Ls).sort(), t1 = ls[Math.floor(n / 3)], t2 = ls[Math.floor(2 * n / 3)];
+  const z = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let i = 0; i < n; i++) { const k = Ls[i] < t1 ? 0 : Ls[i] < t2 ? 1 : 2; z[k][0] += As[i]; z[k][1] += Bs[i]; z[k][2]++; }
+  const zones = z.map(v => [v[0] / Math.max(1, v[2]), v[1] / Math.max(1, v[2])]);
+  // hue bands: mean hue and chroma of the clearly coloured pixels in each band
+  const bands = HSL_HUES.map(() => ({ x: 0, y: 0, c: 0, n: 0 }));
+  for (let i = 0; i < n; i++) { const c = Math.hypot(As[i], Bs[i]); if (c < 0.035) continue; const hd = (Math.atan2(Bs[i], As[i]) * 180 / Math.PI + 360) % 360, wts = bandWeights(hd); let bi = 0; for (let k = 1; k < 8; k++) if (wts[k] > wts[bi]) bi = k; const b = bands[bi]; b.x += As[i] / c; b.y += Bs[i] / c; b.c += c; b.n++; }
+  // noise: residual against a 3x3 mean on flat areas
+  let ns = 0, nn = 0; for (let y = 1; y < h - 1; y += 2) for (let x = 1; x < w - 1; x += 2) { const i = y * w + x; let m = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) m += Ys[i + dy * w + dx]; m /= 9; const gx = Math.abs(Ys[i + 1] - Ys[i - 1]) + Math.abs(Ys[i + w] - Ys[i - w]); if (gx < 0.05) { ns += Math.abs(Ys[i] - m); nn++; } }
+  // vignette: corners against the centre
+  let cc = 0, cn = 0, ce = 0, cen = 0; for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) { const dx = (x / w - 0.5) * 2, dy = (y / h - 0.5) * 2, r = Math.hypot(dx, dy); const v = Ys[y * w + x]; if (r > 1.15) { cc += v; cn++; } else if (r < 0.5) { ce += v; cen++; } }
+  return { pct: [0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99].map(pc), zones, chroma: C / n, bands: bands.map(b => b.n > n * 0.015 ? { hue: (Math.atan2(b.y, b.x) * 180 / Math.PI + 360) % 360, c: b.c / b.n } : null), noise: nn ? ns / nn : 0, vig: cn && cen ? (cc / cn) / Math.max(0.02, ce / cen) : 1 };
+}
+async function statsOfBlob(blob, long) { const b = await createImageBitmap(blob), c = smallCanvas(b, b.width, b.height, long || 320), x = c.getContext('2d', { willReadFrequently: true }); if (b.close) b.close(); return { st: zoneStats(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height), canvas: c }; }
+// turn the difference between two photos' statistics into a recipe (develop keys only)
+function lookTransfer(ref, tgt) {
+  const d = {}, k = 0.85, rp = ref.pct, tp = tgt.pct;
+  // tone: map the photo's luminance percentiles onto the reference's
+  const pts = [[0, clamp((rp[0] - tp[0]) * k, 0, 0.22)]];
+  for (const j of [2, 3, 4]) { const x = clamp(tp[j], 0.06, 0.94), y = clamp(x + (rp[j] - tp[j]) * k, 0.03, 0.97); if (x - pts[pts.length - 1][0] > 0.08) pts.push([+x.toFixed(3), +y.toFixed(3)]); }
+  pts.push([1, clamp(1 - (tp[6] - rp[6]) * k, 0.78, 1)]);
+  for (let i = 1; i < pts.length; i++) pts[i][1] = Math.max(pts[i][1], pts[i - 1][1] + 0.02);
+  d.curve = { rgb: pts.map(p => [+p[0].toFixed(3), +clamp(p[1], 0, 1).toFixed(3)]), r: [[0, 0], [1, 1]], g: [[0, 0], [1, 1]], b: [[0, 0], [1, 1]] };
+  // colour: per-zone shift in OKLab a/b becomes the three grading wheels
+  const z = ['sh', 'mid', 'hi'], grade = { sh: [0, 0, 0], mid: [0, 0, 0], hi: [0, 0, 0], blend: 55, balance: 0 };
+  z.forEach((zz, i) => { const da = ref.zones[i][0] - tgt.zones[i][0], db = ref.zones[i][1] - tgt.zones[i][1], m = Math.hypot(da, db); if (m < 0.002) return; grade[zz] = [Math.round((Math.atan2(db, da) * 180 / Math.PI + 360) % 360), Math.round(clamp(m / 0.085 * 100 * 1.25, 0, 60)), 0]; });
+  d.grade = grade;
+  // saturation, and full mono when the reference has no colour at all
+  const ratio = ref.chroma / Math.max(0.004, tgt.chroma);
+  d.saturation = ref.chroma < 0.012 ? -100 : Math.round(clamp((ratio - 1) * 70, -80, 45)); d.vibrance = 0;
+  // colour mixer: where both photos have a band, bend its hue and saturation towards the reference
+  d.hsl = HSL_HUES.map((_, i) => { const a = ref.bands[i], b = tgt.bands[i]; if (!a || !b || d.saturation === -100) return [0, 0, 0]; const dh = ((a.hue - b.hue + 540) % 360) - 180; return [Math.round(clamp(dh / 36 * 100 * 0.6, -45, 45)), Math.round(clamp((a.c / b.c / Math.max(0.3, ratio) - 1) * 50, -50, 40)), 0]; });
+  d.grain = Math.round(clamp((ref.noise - tgt.noise - 0.004) / 0.018 * 55, 0, 60)); d.grainSize = 30; d.grainRough = 50;
+  d.vignette = Math.round(clamp((ref.vig - tgt.vig) * 140, -45, 10));
+  d.look = 'none'; d.lookAmt = 100;
+  return d;
+}
+async function applyReference(file, ui) {
+  const say = t => { if (ui) ui(t); };
+  if (!S.cur || !S.cur.proxy && !S.cur.stats) return null;
+  let ref; try { ref = await statsOfBlob(file, 360); } catch (e) { say('That file could not be read as a photo.'); return null; }
+  const pr = S.cur.proxy; if (!pr) { say('Open the photo first.'); return null; }
+  const tgt = zoneStats(pr.px, pr.w, pr.h), d = lookTransfer(ref.st, tgt);
+  const base = {}; for (const k of DEVELOP_KEYS) base[k] = typeof DEF[k] === 'object' ? JSON.parse(JSON.stringify(DEF[k])) : DEF[k];
+  cancelTweens(); const t = sanitizeRecipe(Object.assign(base, d), P); for (const k of DEVELOP_KEYS) P[k] = typeof t[k] === 'object' ? JSON.parse(JSON.stringify(t[k])) : t[k];
+  syncAll(); invalidate(0); commit('Look from a reference'); shimmer();
+  __last.reference = { recipe: d };
+  return { recipe: d, refCanvas: ref.canvas, ref: ref.st };
+}
+// Claude names and describes the look (or a plain fallback name without Claude)
+async function nameLook(refCanvas, d) {
+  const fallback = () => { const warm = d.grade.mid[1] > 6 && (d.grade.mid[0] < 110 || d.grade.mid[0] > 320), cool = d.grade.mid[1] > 6 && d.grade.mid[0] > 160 && d.grade.mid[0] < 290, faded = d.curve.rgb[0][1] > 0.05; return { name: (d.saturation === -100 ? 'Mono' : warm ? 'Warm' : cool ? 'Cool' : 'Matched') + (faded ? ' matte' : '') + ' look', description: '' }; };
+  if (!S.sample) return fallback();
+  try {
+    const blob = await blobOf(refCanvas, 0.85), sum = JSON.stringify({ tone_curve: d.curve.rgb, grading: d.grade, saturation: d.saturation, grain: d.grain, vignette: d.vignette });
+    const r = await claudeJSON('The attached image is a reference photo whose colour grade a person wants to save as a preset. The editor measured this grade from it: ' + sum + '.\nName the look like a colour grade (2 to 3 words, evocative, no brand names, no quotes) and describe it in one sentence of at most 18 words, about light and colour, not the subject.\nReply with only JSON: {"name": "...", "description": "..."}', { images: blob, tier: 'quick' });
+    const name = r && typeof r.name === 'string' ? r.name.replace(/["<>]/g, '').trim().slice(0, 32) : ''; const desc = r && typeof r.description === 'string' ? r.description.trim().slice(0, 160) : '';
+    return name ? { name, description: desc, byClaude: true } : fallback();
+  } catch (e) { return Object.assign(fallback(), { err: clMsg(e) }); }
+}
+function pickFile(cb) { const i = el('input'); i.type = 'file'; i.accept = 'image/*'; i.hidden = true; i.onchange = () => { const f = i.files && i.files[0]; i.remove(); if (f) cb(f); }; appEl.appendChild(i); i.click(); }
+function openReference() {
+  if (!S.cur) return;
+  pickFile(async f => {
+    const b = el('div', 'refd'), msg = el('p', 'note', 'Measuring the reference…'), row = el('div', 'refrow'), cvHost = el('div', 'refimg');
+    const nm = el('input', 'tin'); nm.maxLength = 32; nm.placeholder = 'Name this look'; nm.id = 'ref-name';
+    const desc = el('p', 'refdesc'); b.append(row, msg, nm, desc); row.append(cvHost, el('div', 'refarrow', '→'), el('div', 'refme', 'your photo, now graded the same way'));
+    const ft = el('div', 'ft'), save = el('button', 'btn pri', 'Save as preset'); save.type = 'button'; save.id = 'ref-save'; save.disabled = true;
+    const undoB = el('button', 'btn ln', 'Undo'); undoB.type = 'button'; ft.append(undoB, save);
+    openDialog('Look from a reference', b, ft);
+    const hi0 = S.cur.hi, r = await applyReference(f, t => { msg.textContent = t; });
+    if (!r) return;
+    r.refCanvas.style.cssText = 'width:100%;height:auto;display:block;border-radius:4px'; cvHost.appendChild(r.refCanvas);
+    msg.textContent = 'Tone curve, grading wheels, colour mixer, grain and vignette were measured from the reference and set here.' + (S.sample ? ' Asking Claude to name it… (the small reference image is sent; your photo is not)' : '');
+    undoB.onclick = () => { goHist(hi0); closeDialog(); };
+    const n = await nameLook(r.refCanvas, r.recipe); nm.value = n.name; desc.textContent = n.description || ''; save.disabled = false;
+    msg.textContent = 'Tone curve, grading wheels, colour mixer, grain and vignette were measured from the reference and set here.' + (n.byClaude ? ' Named by Claude.' : n.err ? ' ' + n.err : '');
+    save.onclick = () => { const d = recipeDiff(P); delete d.geo; delete d.masks; delete d.spots; delete d.frame; delete d.text; S.presets.push({ name: nm.value.trim() || n.name, P: d, group: 'From references', note: n.description || '' }); store.set('presets', S.presets); renderPresets(); closeDialog(); toast('Saved: ' + (nm.value.trim() || n.name)); };
+  });
+}
+
+// ---- critique: two or three concrete suggestions, each a one-tap card ----------------------------------
+async function critique(host) {
+  if (!S.sample || CL.busy) return; CL.busy = true;
+  host.hidden = false; host.textContent = ''; const st = el('div', 'crit-st', 'Claude is looking…'); const pv = el('div', 'crit-pv', sendNote(640)); host.append(st, pv);
+  const ctl = new AbortController(); const stop = el('button', 'chip', 'Stop'); stop.type = 'button'; stop.onclick = () => ctl.abort(); host.appendChild(stop);
+  try {
+    const blob = await renditionBlob(640);
+    const data = await claudeJSON('You are a picky photo editor giving notes on the attached photo as it is edited now. Current settings: ' + JSON.stringify(stateForClaude()) + '.\n'
+      + 'Give 2 or 3 concrete suggestions that would make it a better photograph, each one fixable with these sliders: ' + ADJ_DOC + ', plus look (one of ' + LOOKS.filter(l => !l.legacy).map(l => l.id).join(', ') + ').\n'
+      + 'Reply with only JSON: [{"title": "at most 5 words", "why": "one sentence about this photo", "change": {"slider": absolute value, ...}}]. Use 1 to 4 sliders per suggestion.', { images: blob, signal: ctl.signal });
+    const list = (Array.isArray(data) ? data : data && Array.isArray(data.suggestions) ? data.suggestions : []).slice(0, 3);
+    host.textContent = '';
+    if (!list.length) { host.appendChild(el('div', 'crit-st', 'Claude had no suggestions this time.')); }
+    list.forEach((s, i) => {
+      const ch = sanitizeChange(s && s.change); const keys = Object.keys(ch); if (!keys.length) return;
+      const c = el('button', 'crit'); c.type = 'button'; c.dataset.i = i;
+      const t = el('b', null, String(s.title || 'Suggestion').slice(0, 48)), w = el('span', null, String(s.why || '').slice(0, 180)), k = el('i', null, keys.map(x => (NAMES[x] || x) + ' ' + fmtChange(x, ch[x])).join(', '));
+      c.append(t, w, k);
+      c.onclick = async () => { c.disabled = true; c.classList.add('done'); const tw = {}, lk = ch.look; for (const x of keys) if (x !== 'look') tw[x] = ch[x]; if (lk) { P.look = lk; if (P.lookAmt < 30) P.lookAmt = 70; invalidate(1); } await tweenTo(tw, 520); syncAll(); commit('Suggestion: ' + t.textContent); shimmer(); };
+      host.appendChild(c);
+    });
+    const x = el('button', 'chip', 'Close'); x.type = 'button'; x.onclick = () => { host.hidden = true; }; host.appendChild(x);
+    __last.critique = list;
+  } catch (e) { host.textContent = ''; host.appendChild(el('div', 'crit-st', clMsg(e))); const x = el('button', 'chip', 'Close'); x.type = 'button'; x.onclick = () => { host.hidden = true; }; host.appendChild(x); }
+  CL.busy = false;
+}
+function sanitizeChange(c) {
+  const out = {}; if (!c || typeof c !== 'object') return out;
+  for (const k in c) { if (k === 'look') { if (LOOKS.some(l => l.id === c.look)) out.look = c.look; continue; } if (typeof DEF[k] !== 'number' || k === 'fxSeed') continue; const v = Number(c[k]); if (!Number.isFinite(v)) continue; const r = rangeOf(k); out[k] = clamp(v, r[0], r[1]); }
+  return out;
+}
+const fmtChange = (k, v) => k === 'look' ? lookById(v).name : fmtVal(k, v);
+
+// ---- culling: the page measures sharpness and exposure, Claude judges moments and composition ------------
+const cullAvailable = () => !!S.sample;
+async function sharpExpo(img) {
+  const blob = img.lib.thumb0; if (!blob) return { sharp: 0, expo: 0 };
+  const b = await createImageBitmap(blob), c = smallCanvas(b, b.width, b.height, 320), x = c.getContext('2d', { willReadFrequently: true }), w = c.width, h = c.height, d = x.getImageData(0, 0, w, h).data;
+  if (b.close) b.close();
+  const Y = new Float32Array(w * h); for (let i = 0; i < w * h; i++) Y[i] = (d[i * 4] * 0.2126 + d[i * 4 + 1] * 0.7152 + d[i * 4 + 2] * 0.0722) / 255;
+  let s = 0, s2 = 0, n = 0, clip = 0, mean = 0;
+  for (let y = 1; y < h - 1; y++) for (let xx = 1; xx < w - 1; xx++) { const i = y * w + xx, l = 4 * Y[i] - Y[i - 1] - Y[i + 1] - Y[i - w] - Y[i + w]; s += l; s2 += l * l; n++; }
+  for (let i = 0; i < w * h; i++) { mean += Y[i]; if (Y[i] > 0.985 || Y[i] < 0.01) clip++; }
+  const lapVar = s2 / n - (s / n) * (s / n); mean /= w * h;
+  return { sharp: lapVar, expo: clamp(1 - Math.abs(mean - 0.46) * 2.2 - clip / (w * h) * 4, 0, 1) };
+}
+async function cullDialog(list) {
+  list = list.slice(0, 12);
+  const b = el('div'), msg = el('p', 'note', 'Measuring sharpness and exposure here…'), out = el('div', 'cull'); b.append(msg, out);
+  const ft = el('div', 'ft'), go = el('button', 'btn pri', 'Flag the suggested picks'); go.type = 'button'; go.id = 'cull-go'; go.disabled = true; ft.appendChild(go);
+  openDialog('Suggest picks', b, ft);
+  const m = []; for (const img of list) m.push(await sharpExpo(img));
+  const smax = Math.max(1e-6, ...m.map(v => v.sharp));
+  msg.textContent = 'Sending ' + list.length + ' tiny copies (256 px) to Claude to judge expression and composition. The originals stay on this device.';
+  const blobs = []; for (const img of list) { const bm = await createImageBitmap(img.lib.thumb || img.lib.thumb0); const c = smallCanvas(bm, bm.width, bm.height, 256); if (bm.close) bm.close(); blobs.push(await blobOf(c, 0.8)); }
+  let judged = null;
+  try {
+    let lim = null; try { lim = await S.sample.limits(); } catch (e) {}
+    const maxN = lim && lim.images ? lim.images.maxCount || 1 : 0; const nSend = Math.min(blobs.length, maxN);
+    if (!nSend) throw { code: 'images_unavailable' };
+    judged = await claudeJSON('These ' + nSend + ' images are similar shots from one shoot, in order (image 1 is the first). Measured in the page (0..1, higher is better): ' + JSON.stringify(list.slice(0, nSend).map((img, i) => ({ image: i + 1, sharpness: +(m[i].sharp / smax).toFixed(2), exposure: +m[i].expo.toFixed(2) }))) + '.\n'
+      + 'Judge each for expression, moment and composition, as a photo editor culling. Reply with only JSON: [{"image": 1, "score": 0..10, "note": "at most 8 words"}] covering every image, then nothing else.', { images: blobs.slice(0, nSend) });
+  } catch (e) { msg.textContent = clMsg(e) + ' Ranking by the page’s own measurements only.'; }
+  const rows = list.map((img, i) => { const j = Array.isArray(judged) ? judged.find(x => x && Number(x.image) === i + 1) : null; const cs = j ? clamp(Number(j.score) / 10, 0, 1) : null; const tech = 0.5 * (m[i].sharp / smax) + 0.5 * m[i].expo; return { img, tech, cs, note: j && typeof j.note === 'string' ? j.note.slice(0, 80) : '', score: cs == null ? tech : 0.6 * cs + 0.4 * tech }; }).sort((a, b) => b.score - a.score);
+  const nPick = Math.max(1, Math.round(rows.length / 3));
+  if (judged) msg.textContent = 'Ranked by Claude’s judgement (60%) and the measured sharpness and exposure (40%). The top ' + nPick + ' are suggested.';
+  rows.forEach((r, i) => { const row = el('div', 'cullr' + (i < nPick ? ' pick' : '')), im = el('img'); im.alt = r.img.name; im.src = r.img.lib.url || (r.img.lib.url = URL.createObjectURL(r.img.lib.thumb || r.img.lib.thumb0)); const tx = el('div'); tx.append(el('b', null, r.img.name), el('span', null, (r.note ? r.note + '  ·  ' : '') + 'sharp ' + Math.round(r.tech * 100) + (r.cs != null ? '  ·  Claude ' + Math.round(r.cs * 10) + '/10' : ''))); row.append(el('span', 'num', String(i + 1)), im, tx); out.appendChild(row); });
+  go.disabled = false; go.onclick = () => { rows.forEach((r, i) => { r.img.lib.flag = i < nPick ? 1 : r.img.lib.flag === 1 ? 0 : r.img.lib.flag; libSave(r.img); libTile(r.img); }); closeDialog(); toast('Flagged ' + nPick + ' as picks'); };
+  __last.cull = rows.map(r => ({ name: r.img.name, score: +r.score.toFixed(3), claude: r.cs }));
+}
+
+// ---- alt text and a caption, for export ------------------------------------------------------------------
+async function writeAlt(host, kit) { // alt text and a caption; as a post kit, also the best 4:5 crop
+  if (!S.sample) return; host.textContent = ''; host.hidden = false; const st = el('p', 'note', 'Claude is writing… ' + sendNote(640)); host.appendChild(st); const I = S.cur;
+  try {
+    const blob = await renditionBlob(640);
+    const r = await claudeJSON('Write for the attached photo: "alt": alt text for a screen reader (one sentence, at most 25 words, what is in the picture and its light, no "image of"), and "caption": a short social caption (at most 12 words, no hashtags, no emoji).' + (kit ? ' Also "crop": where the centre of the best 4:5 portrait crop for a feed post would be, as [x, y] from 0 to 1000 across and down the image.' : '') + '\nReply with only JSON: {"alt": "...", "caption": "..."' + (kit ? ', "crop": [500, 450]' : '') + '}', { images: blob, tier: 'quick' });
+    host.textContent = '';
+    for (const [k, label] of [['caption', 'Caption'], ['alt', 'Alt text']]) { const v = r && typeof r[k] === 'string' ? r[k].trim().slice(0, 300) : ''; if (!v) continue; const row = el('div', 'altr'), ta = el('textarea', 'tin'); ta.value = v; ta.rows = 2; ta.id = 'alt-' + k; ta.setAttribute('aria-label', label);
+      const cp = el('button', 'chip', 'Copy'); cp.type = 'button'; cp.onclick = async () => { try { await navigator.clipboard.writeText(ta.value); cp.textContent = 'Copied'; } catch (e) { ta.select(); cp.textContent = 'Selected'; } };
+      const hd = el('div', 'altr-h'); hd.append(el('span', null, label), cp); row.append(hd, ta); host.appendChild(row); }
+    const c = r && Array.isArray(r.crop) && r.crop.length >= 2 ? r.crop.map(Number) : null;
+    if (kit && c && c.every(Number.isFinite) && S.cur === I) { const b = el('button', 'chip'); b.type = 'button'; b.id = 'kit-crop'; b.append(icon('crop'), el('span', null, 'Use Claude’s 4:5 crop'));
+      b.onclick = () => { const g = P.geo; g.aspect = '4:5'; S.cropManual = true; const m = maxCrop(I, g), cx = clamp(c[0] / 1000, 0, 1), cy = clamp(c[1] / 1000, 0, 1); g.crop = fitCrop(I, g, [clamp(cx - m[2] / 2, 0, 1 - m[2]), clamp(cy - m[3] / 2, 0, 1 - m[3]), m[2], m[3]]); syncAll(); invalidate(0); commit('Claude: 4:5 crop'); b.disabled = true; b.lastChild.textContent = 'Cropped to 4:5'; };
+      host.appendChild(b); }
+    __last.alt = r;
+  } catch (e) { st.textContent = clMsg(e); }
+}
+// ---- a preset name from the settings alone (quick tier, text only) ---------------------------------------
+async function suggestPresetName(inp) {
+  if (!S.sample) return; const d = recipeDiff(P); delete d.geo; delete d.masks; delete d.spots;
+  inp.placeholder = 'Claude is naming it…';
+  try { const r = await claudeJSON('Name a photo editing preset with these settings (2 or 3 words, evocative, like a mood or a place, no quotes, no brand names): ' + JSON.stringify(d).slice(0, 3000) + '\nReply with only JSON: {"name": "..."}', { tier: 'quick' }); if (r && typeof r.name === 'string' && !inp.value) inp.value = r.name.replace(/["<>]/g, '').trim().slice(0, 32); }
+  catch (e) { toast(clMsg(e)); }
+  inp.placeholder = 'Preset name';
+}
+// ---- looks Claude makes for this photo: the first cells of the strip, named after what is in it ----------
+function claudeLookEntry(I, i, v) {
+  const base = v.base && LOOKS.find(l => l.id === v.base && !l.mine && l.id !== 'none'), adj = {};
+  if (v.values && typeof v.values === 'object') for (const k in v.values) { if (typeof DEF[k] !== 'number' || k === 'fxSeed' || k === 'lookAmt') continue; const n = Number(v.values[k]); if (!Number.isFinite(n)) continue; const r = rangeOf(k); adj[k] = clamp(n, r[0], r[1]); }
+  const e = { id: 'cl-' + uid() + '-' + i, fam: 'For this photo', mine: true, name: String(v.name || 'Look ' + (i + 1)).replace(/\s+/g, ' ').trim().slice(0, 18), tag: String(v.why || '').slice(0, 90), mtx: I3, sat: 0 };
+  if (base) for (const k of ['mtx', 'sat', 'mono', 'cm', 'cr', 'cg', 'cb', 'ts', 'th', 'hsl']) if (base[k] != null) e[k] = base[k];
+  const fx = {}, ad = {};
+  for (const k in adj) (['grain', 'vignette', 'halation', 'bloom', 'glow', 'leak', 'dust', 'diffuse'].includes(k) ? fx : ad)[k] = adj[k];
+  if (base && base.fx) for (const k in base.fx) if (!(k in fx)) fx[k] = base.fx[k];
+  e.adj = ad; e.fx = fx; return e;
+}
+function registerClaudeLooks(I) { for (const L of (I && I.claudeLooks) || []) if (!LOOKS.includes(L)) LOOKS.push(L); }
+async function claudeLooks() {
+  if (!S.sample || CL.busy || !S.cur) return; CL.busy = true; const I = S.cur, ctl = new AbortController(); CL.lookCtl = ctl;
+  const b = $('#chip-ideas') || $('#b-claude'); b.classList.add('busy'); endIntro(); hideInvite(true); if (S.stool !== 'looks') setSTool('looks');
+  cap('Claude is looking at this photo…');
+  try {
+    const blob = await renditionBlob(640);
+    const data = await claudeJSON('You are the colourist inside ' + APP_NAME + ', a photo editor. The attached image is the photo as it is now. Make three looks for this particular photo, each named after something in it (two or three words, like "Harbour Dusk" or "Her Red Coat"), each clearly different in mood.\n'
+      + 'A look is a base look plus absolute slider values that finish it. Base looks: ' + LOOKS.filter(l => !l.legacy && !l.mine && l.id !== 'none').map(l => l.id + ' (' + l.tag + ')').join(', ') + '.\nSliders: ' + ADJ_DOC + '.\n'
+      + 'Keep skin natural. Reply with only JSON: {"looks":[{"name":"...","why":"one short sentence","base":"pacific","values":{"exposure":0.2,"temp":8}}, ... three in all]}', { images: blob, signal: ctl.signal });
+    const arr = (data && Array.isArray(data.looks) ? data.looks : Array.isArray(data) ? data : []).slice(0, 3).filter(v => v && typeof v === 'object');
+    if (S.cur !== I) return;
+    if (!arr.length) { cap('Claude had no looks for this one.', null, true); return; }
+    for (const L of I.claudeLooks || []) { const k = LOOKS.indexOf(L); if (k > 0 && P.look !== L.id) { LOOKS.splice(k, 1); dbDel('looks', L.id); } }
+    I.claudeLooks = arr.map((v, i) => claudeLookEntry(I, i, v)); registerClaudeLooks(I); persistPhotoLooks(I);   // kept in IndexedDB with the photo
+    __last.claudeLooks = I.claudeLooks.map(l => l.name);
+    buildCells(); for (const L of I.claudeLooks) thumbJobs.push({ kind: 'look', look: L.id }); schedule();
+    glideTo(1, false);
+    cap('Three looks made for this photo', 'They are first in the strip. Tap one to try it.', true);
+  } catch (e) { if (S.cur === I) cap(clMsg(e), null, true); }
+  finally { CL.busy = false; b.classList.remove('busy'); }
+}
+
+// ---- point and say: tap the photo, then ask ("this, but warmer"); the tapped thing becomes a mask Claude can edit ----
+function armPoint() { if (!S.sample || !S.cur || !GL) return; S.pointArm = !S.pointArm; $('#ask-point').classList.toggle('on', S.pointArm); if (S.pointArm) hint(isPhone() ? 'Tap the part of the photo you mean' : 'Click the part of the photo you mean', 3000); }
+viewEl.addEventListener('pointerdown', async e => {
+  if (!S.pointArm || e.button || e.target.closest('#ask,#toolbar2,#b-claude,#ghosttip,#crit,#cap')) return; e.stopImmediatePropagation(); e.preventDefault();
+  S.pointArm = false; $('#ask-point').classList.remove('on');
+  const r0 = viewEl.getBoundingClientRect(), s = scr2src(e.clientX - r0.left, e.clientY - r0.top); if (s[0] < 0 || s[0] > 1 || s[1] < 0 || s[1] > 1) return;
+  const I = S.cur, d = 0.03, fg = [s, [s[0] + d * 0.5, s[1]], [s[0] - d * 0.5, s[1]], [s[0], s[1] + d * 0.5], [s[0], s[1] - d * 0.5]];
+  const g = growRegion(I, fg, [], []); if (!g || g.cover < 0.002) { toast('Could not find a clear shape there. Try the middle of it.'); return; }
+  const old = S.pointMask && P.masks.indexOf(S.pointMask); if (old >= 0 && !Object.values(S.pointMask.adj).some(v => v)) { P.masks.splice(old, 1); uploaded = []; }
+  const m = await placeGrown(g, 'Where you pointed'); if (!m || S.cur !== I) return; S.pointMask = m;
+  cap('Got it. Now say what to do with it', 'For example: "this, but warmer" or "make it pop".', true);
+  const ai = $('#ask-in'); ai.placeholder = 'What should change there?'; ai.focus();
+}, true);
+function pointNote() { // for the prompt
+  const m = S.pointMask, i = m ? P.masks.indexOf(m) : -1; if (i < 0) return '';
+  return '\nThe viewer pointed at something in the photo before asking. Mask index ' + i + ' ("Where you pointed") now covers it, with no adjustments yet. When the request says "this", "here" or "it", it means that thing: edit it with update_mask on index ' + i + ' rather than global sliders.\n';
+}
+function pointDone() { const m = S.pointMask; S.pointMask = null; $('#ask-in').placeholder = 'Ask Claude to retouch this photo'; if (!m) return; const i = P.masks.indexOf(m); if (i >= 0 && !Object.values(m.adj).some(v => v)) { P.masks.splice(i, 1); uploaded = []; S.sel = Math.min(S.sel, P.masks.length - 1); syncAll(); invalidate(1); } }
+// ---- one gentle suggestion when nothing has happened for a while (rule-based: it never calls Claude by itself) ----
+let ghostT = 0;
+function ghostClear() { clearTimeout(ghostT); const g = $('#ghosttip'); if (g) { g.hidden = true; g.classList.remove('out'); } const d = document.querySelector('#b-claude .gdot'); if (d) d.hidden = true; }
+// the suggestion sits on the Claude button: a small dot, and one line just above it that fades after 8 s
+function ghostArm() { ghostClear(); if (!S.cur || appEl.dataset.mode !== 'simple') return; const I = S.cur; if (I.ghosted || I.kind === 'demo') return;
+  ghostT = setTimeout(() => { if (S.cur !== I || I.hi > 0 || appEl.dataset.mode !== 'simple' || S.stool !== 'looks' || showBusy || askBusy || S.claudeOpen || !$('#invite').hidden || document.hidden) return; I.ghosted = true;
+    const sc = sceneGuess(I.stats), id = sc.night ? 'neon' : sc.backlit ? 'pacific' : I.stats.chroma > 0.06 ? 'goldenhr' : 'verde', L = lookById(id);
+    const g = $('#ghosttip'), d = document.querySelector('#b-claude .gdot'); g.textContent = 'Try ' + L.name + ': ' + (sc.night ? 'made for night light' : sc.backlit ? 'soft on backlit skin' : 'suits this light'); g.hidden = false; g.classList.remove('out'); if (d) d.hidden = false; placeFix();
+    g.onclick = e => { e.stopPropagation(); ghostClear(); const i = SL.looks.findIndex(x => x.id === id); if (i >= 0) glideTo(i, true); };
+    setTimeout(() => { if (!g.hidden) { g.classList.add('out'); setTimeout(() => { g.hidden = true; g.classList.remove('out'); }, 300); } }, 8000);
+  }, 10000); }
+// ============================================================================
+// S2. Match a vibe: any reference picture (a film still, a feed screenshot) becomes a look tile you keep.
+// The page measures the reference (tone percentiles, per-zone colour, chroma, per-band hue, grain, vignette) and
+// builds a look from it; with Claude, Claude sees the reference and the photo, refines the look with validated
+// slider deltas and names it. Looks you keep, and Claude's looks for a photo, live in IndexedDB (store "looks").
+// ============================================================================
+const MY_FAM = 'Yours';
+function vibeName(d) { const g = d.grade.mid[1] ? d.grade.mid : d.grade.hi, warm = g[1] > 6 && (g[0] < 110 || g[0] > 320), cool = g[1] > 6 && g[0] > 160 && g[0] < 290, faded = d.curve.rgb[0][1] > 0.05;
+  return (d.saturation === -100 ? 'Mono' : warm ? 'Warm' : cool ? 'Cool' : 'Matched') + (faded ? ' matte' : ' vibe'); }
+// a look definition from a measured recipe (lookTransfer): curve -> look tone curve, grading -> split tone,
+// saturation -> look saturation (or mono), colour mixer -> look bands, grain and vignette -> effects
+function lookFromRecipe(d, id, name, tag) {
+  const gz = z => { const h = z[0] * Math.PI / 180, s = z[1] / 100 * 0.085; return [+(s * Math.cos(h)).toFixed(4), +(s * Math.sin(h)).toFixed(4)]; };
+  const mid = d.grade.mid || [0, 0, 0], sh = d.grade.sh[1] ? d.grade.sh : mid, hi = d.grade.hi[1] ? d.grade.hi : mid;
+  const L = { id, fam: MY_FAM, mine: true, saved: true, name, tag: tag || 'matched', mtx: I3, adj: {}, fx: {} };
+  L.cm = d.curve.rgb.map(p => [p[0], p[1]]);
+  const a = gz(sh), b = gz(hi); L.ts = a; L.th = b;
+  if (d.saturation === -100) L.mono = [0.3, 0.59, 0.11]; else L.sat = +clamp(d.saturation / 100 * 0.6, -0.5, 0.3).toFixed(3);
+  L.hsl = (d.hsl || []).map(b => [b[0], b[1], b[2]]); if (L.hsl.length !== 8) delete L.hsl;
+  if (d.grain) { L.fx.grain = d.grain; L.fx.grainSize = 30; L.fx.grainRough = 50; } if (d.vignette) L.fx.vignette = d.vignette;
+  return L;
+}
+// Claude's refinement: slider deltas only, each validated against its range and capped, merged into the look
+function refineLook(L, r) {
+  const out = { applied: [] }; if (!r || typeof r !== 'object') return out;
+  const v = r.values && typeof r.values === 'object' ? r.values : {};
+  for (const k in v) { if (typeof DEF[k] !== 'number' || k === 'fxSeed' || k === 'lookAmt' || k === 'lookMood' || k === 'leakType') continue; const n = Number(v[k]); if (!Number.isFinite(n)) continue;
+    const rg = rangeOf(k), cap = k === 'exposure' ? 1 : Math.min(40, (rg[1] - rg[0]) / 4), dv = clamp(n, -cap, cap);
+    const fxk = ['grain', 'vignette', 'halation', 'bloom', 'glow', 'diffuse'].includes(k); const tgt = fxk ? L.fx : L.adj;
+    tgt[k] = clamp((tgt[k] || 0) + dv, rg[0], rg[1]); out.applied.push(k); }
+  if (typeof r.name === 'string' && r.name.trim()) L.name = r.name.replace(/["<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24);
+  if (typeof r.description === 'string') L.tag = r.description.replace(/\s+/g, ' ').trim().slice(0, 90);
+  return out;
+}
+const lookRec = L => ({ id: L.id, v: 1, L: JSON.parse(JSON.stringify(L)), forImg: L.forImg || null, added: L.added || Date.now(), thumb: L.thumb || null });
+async function saveLook(L) { L.added = L.added || Date.now(); return dbPut('looks', lookRec(L)); }
+async function deleteLook(id) { await dbDel('looks', id); const k = LOOKS.findIndex(l => l.id === id); if (k > 0) LOOKS.splice(k, 1); }
+function lookFromRec(r) { // validate a stored look before it joins LOOKS
+  if (!r || !r.L || typeof r.L.id !== 'string') return null; const s = r.L, L = { id: s.id.slice(0, 60), fam: s.forImg ? 'For this photo' : MY_FAM, mine: true, saved: true, name: String(s.name || 'Look').slice(0, 24), tag: String(s.tag || '').slice(0, 90), mtx: Array.isArray(s.mtx) && s.mtx.length === 9 ? s.mtx.map(Number) : I3, adj: {}, fx: {} };
+  for (const g of ['adj', 'fx']) if (s[g] && typeof s[g] === 'object') for (const k in s[g]) if (typeof DEF[k] === 'number') { const n = Number(s[g][k]); if (Number.isFinite(n)) { const rg = rangeOf(k); L[g][k] = clamp(n, rg[0], rg[1]); } }
+  const pts = c => Array.isArray(c) && c.length >= 2 && c.length <= 12 && c.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) ? c.map(p => [clamp(p[0], 0, 1), clamp(p[1], 0, 1)]) : null;
+  for (const k of ['cm', 'cr', 'cg', 'cb']) { const c = pts(s[k]); if (c) L[k] = c; }
+  for (const k of ['ts', 'th']) if (Array.isArray(s[k]) && s[k].length >= 2) L[k] = [clamp(+s[k][0] || 0, -0.1, 0.1), clamp(+s[k][1] || 0, -0.1, 0.1)];
