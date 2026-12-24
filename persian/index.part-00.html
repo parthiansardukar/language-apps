@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Persian in 30 Days</title>
+<style>
+
+:root {
+  /* Layout: one reading column, sticky tab bar, dense scannable rows for the word list */
+  --bg: #f7f8fb;
+  --surface: #ffffff;
+  --ink: #18203a;
+  --muted: #5b6380;
+  --line: #dfe3ee;
+  --accent: #2f4fd8;
+  --accent-soft: #e6ebff;
+  --masc: #1f6f8b;
+  --masc-soft: #e0f1f6;
+  --fem: #b8325a;
+  --fem-soft: #fbe6ed;
+  --both: #6a4bb5;
+  --both-soft: #eee8fa;
+  --good: #1d7a4e;
+  --display: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --body: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10131d; --surface: #181c29; --ink: #e8ebf5; --muted: #9aa2bd; --line: #2b3145;
+    --accent: #8ea4ff; --accent-soft: #232b4d;
+    --masc: #6cc4e0; --masc-soft: #16313b; --fem: #f08aa8; --fem-soft: #3a1b27; --both: #b9a2f2; --both-soft: #2a2242;
+    --good: #5fd39b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10131d; --surface: #181c29; --ink: #e8ebf5; --muted: #9aa2bd; --line: #2b3145;
+  --accent: #8ea4ff; --accent-soft: #232b4d;
+  --masc: #6cc4e0; --masc-soft: #16313b; --fem: #f08aa8; --fem-soft: #3a1b27; --both: #b9a2f2; --both-soft: #2a2242;
+  --good: #5fd39b; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; -webkit-text-size-adjust: 100%; }
+.wrap { max-width: 860px; margin: 0 auto; padding: 0 16px; }
+header.top { padding: 28px 0 14px; }
+h1 { font-family: var(--display); font-weight: 400; font-size: clamp(2.1rem, 7vw, 3rem); line-height: 1.05; margin: 0 0 6px; text-wrap: balance; }
+h1 em { color: var(--accent); }
+.lede { color: var(--muted); margin: 0; max-width: 62ch; }
+.stats { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: .9rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stats b { color: var(--ink); }
+nav.tabs { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line); }
+nav.tabs .wrap { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-top: 6px; }
+nav.tabs .wrap::-webkit-scrollbar { display: none; }
+.tab { flex: 0 0 auto; border: 0; background: none; color: var(--muted); font: inherit; font-size: .95rem; padding: 10px 12px 11px; border-bottom: 3px solid transparent; cursor: pointer; }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 700; }
+.tab:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+main { padding: 18px 0 64px; }
+section[hidden] { display: none; }
+h2 { font-family: var(--display); font-weight: 400; font-size: 1.9rem; line-height: 1.15; margin: 8px 0 10px; text-wrap: balance; }
+h3 { font-size: 1.05rem; margin: 26px 0 10px; }
+p { max-width: 65ch; }
+.note { color: var(--muted); font-size: .92rem; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.grid { display: grid; gap: 10px; }
+/* Plan */
+.routine { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.routine .card b { display: block; }
+.routine .mins { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+.week { margin-top: 22px; }
+.week-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.week-head h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 1.5rem; }
+.week-head span { color: var(--muted); font-size: .9rem; }
+.day { display: grid; grid-template-columns: 62px 1fr auto; gap: 10px; align-items: start; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.day .d { font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.day .go { font: inherit; font-size: .85rem; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 5px 11px; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.day .go:hover { border-color: var(--accent); }
+/* Words */
+.controls { display: grid; gap: 10px; padding: 4px 0 12px; border-bottom: 1px solid var(--line); }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+input[type="search"] { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 10px; }
+select { font: inherit; font-size: .9rem; padding: 6px 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; }
+.chip { font: inherit; font-size: .85rem; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 5px 11px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.btn { font: inherit; font-size: .9rem; border: 0; background: var(--accent); color: #fff; border-radius: 8px; padding: 8px 13px; cursor: pointer; font-weight: 700; }
+:root[data-theme="dark"] .btn { color: #10131d; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn { color: #10131d; } }
+.btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+.count { color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
+.list { margin-top: 6px; }
+.w { display: grid; grid-template-columns: 44px 1fr auto; gap: 4px 10px; padding: 11px 0; border-bottom: 1px solid var(--line); align-items: start; }
+.w .rk { color: var(--muted); font-size: .8rem; padding-top: 4px; font-variant-numeric: tabular-nums; }
+.w .fr { font-size: 1.12rem; font-weight: 700; }
+.w .art { font-weight: 400; color: var(--muted); }
+.w .en { color: var(--ink); }
+.w .meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: .85rem; color: var(--muted); margin-top: 2px; }
+.w .say { color: var(--accent); font-weight: 700; letter-spacing: .01em; }
+.w .ipa { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+.tag { display: inline-block; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 1px 7px; border-radius: 999px; vertical-align: 2px; margin-left: 6px; }
+.tag.m { background: var(--masc-soft); color: var(--masc); }
+.tag.f { background: var(--fem-soft); color: var(--fem); }
+.tag.mf { background: var(--both-soft); color: var(--both); }
+.tag.pos { background: transparent; border: 1px solid var(--line); color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; }
+.fr.m { color: var(--masc); } .fr.f { color: var(--fem); } .fr.mf { color: var(--both); }
+.side { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.speak { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--accent); cursor: pointer; display: inline-grid; place-items: center; flex: none; }
+.speak svg { width: 18px; height: 18px; }
+.speak:hover { border-color: var(--accent); }
+.known { appearance: none; width: 22px; height: 22px; border: 1.5px solid var(--line); border-radius: 6px; cursor: pointer; display: grid; place-items: center; background: var(--surface); }
+.known:checked { background: var(--good); border-color: var(--good); }
+.known:checked::after { content: ""; width: 6px; height: 11px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
+.more { display: block; margin: 16px auto; }
+.empty { padding: 30px 0; color: var(--muted); text-align: center; }
+/* Tables */
+.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tbl td, .tbl th { text-align: left; padding: 9px 8px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tbl th { font-size: .8rem; color: var(--muted); font-weight: 400; text-transform: uppercase; letter-spacing: .05em; }
+.tbl .fr { font-weight: 700; }
+.tbl .say { color: var(--accent); font-weight: 700; font-size: .9rem; }
+.tbl td:last-child { width: 44px; text-align: right; padding-right: 0; }
+.scroll { overflow-x: auto; }
+.phr { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.phr .fr { font-weight: 700; font-size: 1.05rem; }
+.phr .en { color: var(--muted); }
+.phr .say { color: var(--accent); font-size: .88rem; font-weight: 700; }
+.phr .side { grid-row: span 3; justify-content: center; }
+details.cat { border-bottom: 1px solid var(--line); }
+details.cat summary { cursor: pointer; padding: 13px 0; font-weight: 700; list-style: none; display: flex; justify-content: space-between; }
+details.cat summary::-webkit-details-marker { display: none; }
+details.cat summary span { color: var(--muted); font-weight: 400; font-size: .9rem; }
+details.cat summary::after { content: "+"; color: var(--accent); font-size: 1.3rem; line-height: 1; margin-left: 8px; }
+details.cat[open] summary::after { content: "–"; }
+ul.rules { padding-left: 1.1em; margin: 6px 0; }
+ul.rules li { margin: 6px 0; max-width: 65ch; }
+.cols2 { display: grid; gap: 18px; grid-template-columns: 1fr; }
+@media (min-width: 700px) { .cols2 { grid-template-columns: 1fr 1fr; } }
+.verb h4 { margin: 0 0 4px; font-size: 1.05rem; }
+.verb h4 span { color: var(--muted); font-weight: 400; font-size: .9rem; }
+.verb ul { list-style: none; padding: 0; margin: 0; columns: 2; font-size: .95rem; }
+.verb .tense { font-size: .85rem; color: var(--muted); margin-top: 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: .85rem; color: var(--muted); }
+/* Flashcards */
+.fc-back { position: fixed; inset: 0; background: rgba(10, 14, 28, .55); z-index: 50; display: grid; place-items: center; padding: 16px; }
+.fc-back[hidden] { display: none; }
+.fc { width: min(440px, 100%); background: var(--surface); border-radius: 18px; padding: 18px; border: 1px solid var(--line); display: grid; gap: 14px; }
+.fc-top { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
+.fc-face { min-height: 230px; display: grid; place-items: center; text-align: center; border-radius: 14px; background: var(--bg); padding: 18px; cursor: pointer; border: 0; color: var(--ink); font: inherit; width: 100%; }
+.fc-face .big { font-family: var(--display); font-size: 2.6rem; line-height: 1.1; }
+.fc-face .hint { color: var(--muted); font-size: .85rem; margin-top: 10px; }
+.fc-face .en { font-size: 1.25rem; font-weight: 700; margin-top: 10px; }
+.fc-face .say { color: var(--accent); font-weight: 700; margin-top: 6px; }
+.fc-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fc-actions .btn { padding: 12px; }
+.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 14px; border-radius: 8px; font-size: .9rem; z-index: 60; }
+.toast[hidden] { display: none; }
+@media (max-width: 480px) {
+  .day { grid-template-columns: 52px 1fr; }
+  .day .go { grid-column: 2; justify-self: start; }
+  .w { grid-template-columns: 36px 1fr auto; }
+}
+@media (prefers-reduced-motion: no-preference) { .fc-face { transition: background .15s; } }
+
+/* Persian-specific: teal-and-turquoise accent nods to Persian tilework */
+:root { --accent: #0f6e78; --accent-soft: #dff1f2; --fa: "Vazirmatn", "Noto Naskh Arabic", "Geeza Pro", Tahoma, sans-serif; --masc: #0f6e78; --masc-soft: #dff1f2; --fem: #a3480f; --fem-soft: #fbeadd; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --accent: #6fd0d8; --accent-soft: #163538; --masc: #6fd0d8; --masc-soft: #163538; --fem: #f2a46e; --fem-soft: #3a2416; } }
+:root[data-theme="dark"] { --accent: #6fd0d8; --accent-soft: #163538; --masc: #6fd0d8; --masc-soft: #163538; --fem: #f2a46e; --fem-soft: #3a2416; }
+.fa { font-family: var(--fa); direction: rtl; unicode-bidi: isolate; font-weight: 600; }
+.w { grid-template-columns: 44px 1fr auto; }
+.w .fa { font-size: 1.45rem; line-height: 1.5; display: block; text-align: left; }
+.w .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.w .tr { color: var(--accent); font-weight: 700; }
+.tag.stem { background: var(--fem-soft); color: var(--fem); text-transform: none; letter-spacing: 0; }
+.tag.stem .fa { font-size: .95rem; display: inline; font-weight: 600; }
+.tag.col { background: var(--accent-soft); color: var(--accent); }
+.tbl .fa { font-size: 1.25rem; }
+.tbl .digit { font-family: var(--fa); font-size: 1.25rem; }
+.phr .fa { font-size: 1.3rem; line-height: 1.6; text-align: left; }
+.fc-face .big.fa { font-size: 2.8rem; font-weight: 600; }
+.alpha { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.alpha .card { padding: 10px 12px; display: grid; gap: 2px; }
+.alpha .letter { font-family: var(--fa); font-size: 2rem; line-height: 1.3; }
+.alpha .nm { font-weight: 700; }
+.alpha .ex { font-size: .85rem; color: var(--muted); }
+.alpha .ex .fa { font-size: 1rem; font-weight: 400; }
+.notice { background: var(--accent-soft); border-radius: 10px; padding: 10px 12px; font-size: .9rem; }
+</style>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#0f6e78">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Farsi">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+<style>
+:root { --display: ui-serif, "New York", "Iowan Old Style", Georgia, serif; --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --fa: system-ui, -apple-system, "SF Arabic", "Geeza Pro", "Noto Naskh Arabic", Tahoma, sans-serif; }
+h1, h2, .week-head h3, .fc-face .big { font-weight: 500; }
+/* Installed-app extras: respect the iPhone notch and home bar, no rubber-band highlight on taps */
+body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); padding-bottom: env(safe-area-inset-bottom); -webkit-tap-highlight-color: transparent; }
+@media (display-mode: standalone) { header.top { padding-top: calc(18px + env(safe-area-inset-top)); } nav.tabs { top: 0; padding-top: env(safe-area-inset-top); } }
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <h1>Persian in <em>30 days</em></h1>
+  <p class="lede">A study plan for busy days, the 5,000 most common Persian (Farsi) words with part of speech, verb stems and pronunciation, plus the phrases, numbers, dates and alphabet you'll need first. Uses standard Iranian Persian, with spoken Tehran forms marked.</p>
+  <div class="stats"><span><b>5,000</b> words</span><span><b id="st-ph">0</b> phrases</span><span><b>32</b> letters</span><span><b id="st-known">0</b> marked known</span></div>
+</div></header>
+<nav class="tabs" aria-label="Sections"><div class="wrap" role="tablist">
+  <button class="tab" role="tab" data-v="plan">30-day plan</button>
+  <button class="tab" role="tab" data-v="words">5,000 words</button>
+  <button class="tab" role="tab" data-v="phrases">Phrases</button>
+  <button class="tab" role="tab" data-v="alphabet">Alphabet &amp; sounds</button>
+  <button class="tab" role="tab" data-v="numbers">Numbers</button>
+  <button class="tab" role="tab" data-v="time">Dates &amp; time</button>
+  <button class="tab" role="tab" data-v="grammar">Grammar</button>
+</div></nav>
+<main class="wrap">
+
+<section id="v-plan">
+  <h2>The 30-day plan</h2>
+  <p>Thirty days won't make you fluent, but it's enough for survival-level Persian: greetings, ordering, getting around, small talk, and reading simple signs. The plan covers the 1,000 most common words. The other 4,000 are a reference list for later.</p>
+  <p>Persian has a reputation for being one of the easier languages for English speakers. There's no grammatical gender and no articles, and verbs follow a regular pattern. The new script is the main hurdle, so Week 1 deals with it straight away.</p>
+  <h3>Your daily routine</h3>
+  <div class="routine" id="routine"></div>
+  <div id="weeks"></div>
+  <p class="note" style="margin-top:22px">Each “Study” button opens that day's words as a filtered list. From there, use Flashcards to drill them and tick the ones you know.</p>
+</section>
+
+<section id="v-words" hidden>
+  <div class="controls">
+    <input type="search" id="q" placeholder="Search Persian, transliteration or English (e.g. ketâb, book)" aria-label="Search words" autocomplete="off">
+    <div class="row" id="pos-chips" aria-label="Part of speech"></div>
+    <div class="row">
+      <label for="range" class="count">Show</label>
+      <select id="range"></select>
+      <label for="kn" class="count">Status</label>
+      <select id="kn"><option value="">All</option><option value="no">Not known yet</option><option value="yes">Known</option></select>
+      <label class="count" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="col"> Spoken forms only</label>
+    </div>
+    <div class="row" style="justify-content:space-between">
+      <span class="count" id="count"></span>
+      <span class="row"><button class="btn ghost" id="copy">Copy for Anki</button><button class="btn" id="fc-open">Flashcards</button></span>
+    </div>
+  </div>
+  <div class="legend" style="margin-top:10px">
+    <span><span class="tag stem" style="margin:0">stem</span> verb's present stem (needed for the present tense)</span>
+    <span><span class="tag col" style="margin:0">spoken</span> colloquial form</span>
+    <span>No masculine/feminine: Persian has no grammatical gender</span>
+  </div>
+  <div class="list" id="list"></div>
+  <button class="btn ghost more" id="more">Show more</button>
+</section>
+
+<section id="v-phrases" hidden>
+  <h2>Phrases to learn first</h2>
+  <p class="note">Iranians switch between formal (shomâ) and informal (to) “you”. Use shomâ with strangers, at work and with elders. Most phrases here use everyday spoken forms, which is what you'll hear.</p>
+  <div id="phrases"></div>
+</section>
+
+<section id="v-alphabet" hidden>
+  <h2>The alphabet</h2>
+  <p class="note">32 letters, written right to left. Most join to the next letter. The seven that don't (ا د ذ ر ز ژ و) leave a small gap after them.</p>
+  <div class="alpha" id="alpha"></div>
+  <h3>How Persian sounds</h3>
+  <ul class="rules" id="s-rules"></ul>
+</section>
+
+<section id="v-numbers" hidden>
+  <h2>Numbers</h2>
+  <div class="cols2">
+    <div><h3>0–20</h3><div class="scroll"><table class="tbl" id="n-basics"></table></div></div>
+    <div><h3>Tens</h3><div class="scroll"><table class="tbl" id="n-tens"></table></div>
+      <h3>Hundreds and up</h3><div class="scroll"><table class="tbl" id="n-big"></table></div></div>
+  </div>
+  <h3>Ordinals</h3><div class="scroll"><table class="tbl" id="n-ord"></table></div>
+  <h3>How the system works</h3><ul class="rules" id="n-rules"></ul>
+</section>
+
+<section id="v-time" hidden>
+  <h2>Days, months and time</h2>
+  <div class="cols2">
+    <div><h3>Days of the week</h3><div class="scroll"><table class="tbl" id="t-days"></table></div>
+      <h3>Seasons</h3><div class="scroll"><table class="tbl" id="t-seasons"></table></div></div>
+    <div><h3>Iranian months</h3><div class="scroll"><table class="tbl" id="t-months"></table></div></div>
+  </div>
+  <h3>The calendar</h3><ul class="rules" id="t-notes"></ul>
+  <h3>Western months (as Iranians say them)</h3><div class="scroll"><table class="tbl" id="t-gmonths"></table></div>
+  <h3>Telling the time</h3><div class="scroll"><table class="tbl" id="t-time"></table></div>
+  <h3>Time words</h3><div class="scroll"><table class="tbl" id="t-words"></table></div>
+  <h3>Colours</h3><div class="scroll"><table class="tbl" id="t-colors"></table></div>
+</section>
+
+<section id="v-grammar" hidden>
+  <h2>Grammar in nine points</h2>
+  <ul class="rules" id="g-tips"></ul>
+  <h2 style="margin-top:28px">The 10 verbs you'll use most</h2>
+  <p class="note">Present tense, with spoken forms in brackets, plus the simple past and the formal future.</p>
+  <div class="grid" id="verbs" style="grid-template-columns:repeat(auto-fit,minmax(270px,1fr))"></div>
+</section>
+</main>
+
+<div class="fc-back" id="fc" hidden role="dialog" aria-modal="true" aria-label="Flashcards">
+  <div class="fc">
+    <div class="fc-top"><span id="fc-pos"></span><button class="chip" id="fc-close">Close</button></div>
+    <button class="fc-face" id="fc-face" aria-live="polite"></button>
+    <div class="row" style="justify-content:center"><button class="speak" id="fc-speak" aria-label="Hear it"></button><button class="chip" id="fc-dir">Persian first</button><button class="chip" id="fc-tr" aria-pressed="false">Hide transliteration</button></div>
+    <div class="fc-actions"><button class="btn ghost" id="fc-again">Again</button><button class="btn" id="fc-got">Got it</button></div>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+const W = [[1,"و","va (spoken: o)","conj","","and"],[2,"به","be","prep","","to, at, in"],[3,"در","dar","prep","","in, at; door (n.)"],[4,"از","az","prep","","from, of; than"],[5,"بودن","budan","v","باش/bâsh","to be (است ast = is; هست hast = there is)"],[6,"که","ke","conj","","that, which, who"],[7,"این","in","pro","","this"],[8,"با","bâ","prep","","with"],[9,"کردن","kardan","v","کن/kon","to do, to make (forms compound verbs)"],[10,"را","râ (spoken: ro / o)","pp","","marks a definite direct object"],[11,"شدن","shodan","v","شو/shav","to become; (passive helper)"],[12,"رو","ro","pp","","colloquial form of را (object marker)"],[13,"من","man","pro","","I, me"],[14,"تو","to","pro","","you (informal singular)"],[15,"برای","barâye","prep","","for"],[16,"هم","ham","adv","","also, too"],[17,"یک","yek","num","","one; a, an"],[18,"تا","tâ","prep","","until, up to; (with numbers) units: دو تا = two"],[19,"ایران","irân","n","","Iran"],[20,"ما","mâ","pro","","we, us"],[21,"آن","ân","pro","","that"],[22,"یا","yâ","conj","","or"],[23,"شما","shomâ","pro","","you (plural or polite)"],[24,"بر","bar","prep","","on, upon (formal)"],[25,"داشتن","dâshtan","v","دار/dâr","to have"],[26,"خود","khod","pro","","self, own"],[27,"گفتن","goftan","v","گو/gu (spoken: گ/g)","to say, to tell"],[28,"سال","sâl","n","","year"],[29,"همه","hame","pro","","all, everyone"],[30,"کار","kâr","n","","work, job"],[31,"دادن","dâdan","v","ده/deh (spoken: د/d)","to give"],[32,"یه","ye","num","","a, one (colloquial for یک)"],[33,"هر","har","det","","every, each"],[34,"چه","che","pro","","what"],[35,"نه","na","adv","","no"],[36,"رفتن","raftan","v","رو/rav (spoken: ر/r)","to go"],[37,"باید","bâyad","adv","","must, should"],[38,"اون","un","pro","","that; he, she (colloquial for آن/او)"],[39,"دو","do","num","","two"],[40,"پس","pas","adv","","so, then"],[41,"اما","ammâ","conj","","but"],[42,"یکی","yeki","pro","","one, someone"],[43,"دست","dast","n","","hand"],[44,"فقط","faghat","adv","","only"],[45,"کشور","keshvar","n","","country"],[46,"روز","ruz","n","","day"],[47,"گرفتن","gereftan","v","گیر/gir","to take, to get"],[48,"فیلم","film","n","","film, movie"],[49,"بعد","ba'd","adv","","after, later"],[50,"خواستن","khâstan","v","خواه/khâh (spoken: خوا/khâ)","to want (also forms the future)"],[51,"چرا","cherâ","adv","","why"],[52,"نام","nâm","n","","name (formal)"],[53,"اگه","age","conj","","if (colloquial for اگر)"],[54,"توانستن","tavânestan","v","توان/tavân (spoken: تون/tun)","can, to be able to"],[55,"قرار","gharâr","n","","arrangement, appointment (قرار است = is supposed to)"],[56,"استفاده","estefâde","n","","use (استفاده کردن = to use)"],[57,"مورد","mored","n","","case, item (در مورد = about)"],[58,"زدن","zadan","v","زن/zan","to hit; (in compounds) to play, to ring, etc."],[59,"او","u","pro","","he, she"],[60,"الان","alân","adv","","now"],[61,"اگر","agar","conj","","if"],[62,"بازی","bâzi","n","","game, play (بازی کردن = to play)"],[63,"خیلی","kheyli","adv","","very, a lot"],[64,"سر","sar","n","","head; top (سر کار = at work)"],[65,"خوب","khub","adj","","good, well"],[66,"روی","ruye","prep","","on, on top of"],[67,"راه","râh","n","","way, road, path"],[68,"انجام","anjâm","n","","doing (انجام دادن = to carry out)"],[69,"تهران","tehrân","n","","Tehran"],[70,"نیز","niz","adv","","also (formal)"],[71,"وجود","vojud","n","","existence (وجود داشتن = to exist)"],[72,"چون","chon","conj","","because"],[73,"دیگر","digar","adj","","other; anymore"],[74,"دوست","dust","n","","friend (دوست داشتن = to like, love)"],[75,"پیش","pish","prep","","before, ago; with (someone)"],[76,"فکر","fekr","n","","thought (فکر کردن = to think)"],[77,"اول","avval","adj","","first"],[78,"مردم","mardom","n","","people"],[79,"زندگی","zendegi","n","","life (زندگی کردن = to live)"],[80,"ولی","vali","conj","","but"],[81,"دیدن","didan","v","بین/bin","to see"],[82,"چند","chand","det","","how many; a few"],[83,"حالا","hâlâ","adv","","now"],[84,"نظر","nazar","n","","opinion, view (به نظر من = in my opinion)"],[85,"حال","hâl","n","","state, condition (حالت چطوره؟ = how are you?)"],[86,"بیشتر","bishtar","adv","","more"],[87,"بین","beyn","prep","","between, among"],[88,"چی","chi","pro","","what (colloquial for چه)"],[89,"شرکت","sherkat","n","","company; participation (شرکت کردن = to take part)"],[90,"دانستن","dânestan","v","دان/dân (spoken: دون/dun)","to know"],[91,"مرد","mard","n","","man"],[92,"این‌که","in-ke","conj","","that (the fact that)"],[93,"بزرگ","bozorg","adj","","big, great"],[94,"نفر","nafar","n","","person (counter for people)"],[95,"مثل","mesl","prep","","like, as"],[96,"باز","bâz","adj","","open; again (adv.)"],[97,"شهر","shahr","n","","city"],[98,"زمان","zamân","n","","time"],[99,"صورت","surat","n","","face; form (در صورت = in case of)"],[100,"تمام","tamâm","adj","","all, whole; finished"],[101,"سه","se","num","","three"],[102,"تنها","tanhâ","adj","","alone; only"],[103,"بچه","bachche","n","","child, kid"],[104,"بدون","bedun","prep","","without"],[105,"عنوان","onvân","n","","title (به عنوان = as)"],[106,"زیر","zir","prep","","under"],[107,"حرف","harf","n","","word, talk; letter (حرف زدن = to talk)"],[108,"بار","bâr","n","","time (occurrence); load"],[109,"دانشگاه","dâneshgâh","n","","university"],[110,"کتاب","ketâb","n","","book"],[111,"دختر","dokhtar","n","","girl, daughter"],[112,"ساعت","sâ'at","n","","hour; clock, watch"],[113,"زن","zan","n","","woman, wife"],[114,"واقعاً","vâghe'an","adv","","really"],[115,"امروز","emruz","adv","","today"],[116,"توسط","tavassot-e","prep","","by (formal)"],[117,"دیگه","dige","adv","","other; anymore (colloquial for دیگر)"],[118,"درباره","darbâre-ye","prep","","about"],[119,"آمریکا","âmrikâ","n","","America"],[120,"دولت","dowlat","n","","government"],[121,"ایرانی","irâni","adj","","Iranian"],[122,"همین","hamin","pro","","this very, this same"],[123,"ماه","mâh","n","","month; moon"],[124,"جدید","jadid","adj","","new"],[125,"آب","âb","n","","water"],[126,"خدا","khodâ","n","","God"],[127,"واسه","vâse","prep","","for (colloquial for برای)"],[128,"هنوز","hanuz","adv","","still, yet"],[129,"شب","shab","n","","night"],[130,"اسلامی","eslâmi","adj","","Islamic"],[131,"بی","bi","prep","","without (prefix: بی‌کار = unemployed)"],[132,"وی","vey","pro","","he, she (formal, news)"],[133,"بخش","bakhsh","n","","part, section"],[134,"خب","khob","intj","","well, OK"],[135,"درست","dorost","adj","","right, correct (درست کردن = to make, fix)"],[136,"ملی","melli","adj","","national"],[137,"وقتی","vaghti","conj","","when"],[138,"البته","albatte","adv","","of course"],[139,"مهم","mohem","adj","","important"],[140,"سازمان","sâzmân","n","","organization"],[141,"جهان","jahân","n","","world"],[142,"دور","dur","adj","","far"],[143,"عکس","aks","n","","photo, picture"],[144,"گروه","goruh","n","","group"],[145,"اینجا","injâ","adv","","here"],[146,"آن‌ها","ânhâ (spoken: unâ)","pro","","they, those"],[147,"کمک","komak","n","","help (کمک کردن = to help)"],[148,"قبل","ghabl","adv","","before"],[149,"وقت","vaght","n","","time (وقت داشتن = to have time)"],[150,"کم","kam","adj","","little, few"],[151,"دوم","dovvom","adj","","second"],[152,"هیچ","hich","det","","no, none, nothing (هیچ‌کس = nobody)"],[153,"افراد","afrâd","n","","individuals, people (pl. of فرد)"],[154,"بالا","bâlâ","adv","","up, above"],[155,"خوردن","khordan","v","خور/khor","to eat, to drink"],[156,"زنده","zende","adj","","alive"],[157,"بسیار","besyâr","adv","","very, many (formal)"],[158,"فرهنگ","farhang","n","","culture; dictionary"],[159,"آدم","âdam","n","","person, human"],[160,"استان","ostân","n","","province"],[161,"زبان","zabân","n","","language; tongue"],[162,"دلیل","dalil","n","","reason"],[163,"تاریخ","târikh","n","","history; date"],[164,"مشکل","moshkel","n","","problem"],[165,"برنامه","barnâme","n","","program, plan"],[166,"پیدا","peydâ","adj","","found, visible (پیدا کردن = to find)"],[167,"توی","tu-ye","prep","","in, inside (colloquial)"],[168,"جنگ","jang","n","","war"],[169,"تیم","tim","n","","team"],[170,"بهترین","behtarin","adj","","best"],[171,"دنبال","donbâl","n","","following (دنبال ... گشتن = to look for)"],[172,"بیرون","birun","adv","","outside, out"],[173,"پول","pul","n","","money"],[174,"هزار","hezâr","num","","thousand"],[175,"باعث","bâ'es","n","","cause (باعث شدن = to cause)"],[176,"خبر","khabar","n","","news"],[177,"رسیدن","residan","v","رس/res","to arrive, to reach"],[178,"گوش","gush","n","","ear (گوش دادن = to listen)"],[179,"تولید","towlid","n","","production"],[180,"خونه","khune","n","","house, home (colloquial for خانه)"],[181,"دکتر","doktor","n","","doctor"],[182,"پسر","pesar","n","","boy, son"],[183,"طرف","taraf","n","","side, direction; party"],[184,"ادامه","edâme","n","","continuation (ادامه دادن = to continue)"],[185,"اصلاً","aslan","adv","","at all, not at all"],[186,"نگاه","negâh","n","","look (نگاه کردن = to look)"],[187,"کنار","kenâr","n","","side, edge (کنار = next to)"],[188,"امام","emâm","n","","imam"],[189,"همراه","hamrâh","n","","companion; together with (همراه با)"],[190,"سیاسی","siyâsi","adj","","political"],[191,"حتی","hattâ","adv","","even"],[192,"اصلی","asli","adj","","main, original"],[193,"شروع","shoru'","n","","start (شروع کردن = to begin)"],[194,"کسی","kasi","pro","","someone, anyone"],[195,"همچنین","hamchenin","adv","","also, likewise"],[196,"زمین","zamin","n","","earth, ground, land"],[197,"ایجاد","ijâd","n","","creation (ایجاد کردن = to create)"],[198,"جا","jâ","n","","place"],[199,"ساخت","sâkht","n","","making, construction"],[200,"انتخاب","entekhâb","n","","choice (انتخاب کردن = to choose)"],[201,"گذاشتن","gozâshtan","v","گذار/gozâr (spoken: ذار/zâr)","to put; to let"],[202,"اولین","avvalin","adj","","first"],[203,"عشق","eshgh","n","","love"],[204,"وارد","vâred","adj","","entering (وارد شدن = to enter)"],[205,"مرگ","marg","n","","death"],[206,"هفته","hafte","n","","week"],[207,"میان","miyân","prep","","among, middle"],[208,"تغییر","taghyir","n","","change (تغییر دادن = to change)"],[209,"بهتر","behtar","adj","","better"],[210,"روش","ravesh","n","","method"],[211,"جمهوری","jomhuri","n","","republic"],[212,"خانواده","khânevâde","n","","family"],[213,"سلام","salâm","intj","","hello"],[214,"همون","hamun","pro","","that very, the same (colloquial for همان)"],[215,"آمدن","âmadan","v","آ/â (spoken: یا/yâ)","to come"],[216,"بابا","bâbâ","n","","dad"],[217,"نشان","neshân","n","","sign, mark (نشان دادن = to show)"],[218,"پشت","posht","n","","back; behind (prep.)"],[219,"دوره","dowre","n","","period, course"],[220,"یعنی","ya'ni","conj","","that is, it means"],[221,"جواب","javâb","n","","answer (جواب دادن = to answer)"],[222,"حضور","hozur","n","","presence"],[223,"شماره","shomâre","n","","number"],[224,"گل","gol","n","","flower; goal (football)"],[225,"چقدر","cheghadr","adv","","how much"],[226,"خون","khun","n","","blood"],[227,"مجلس","majles","n","","parliament; gathering"],[228,"خوش","khosh","adj","","pleasant, happy (خوش آمدید = welcome)"],[229,"برخی","barkhi","det","","some"],[230,"شبکه","shabake","n","","network; TV channel"],[231,"بیش","bish","adv","","more (بیش از = more than)"],[232,"مختلف","mokhtalef","adj","","different, various"],[233,"جان","jân","n","","life, soul; dear (after a name: Ali jân)"],[234,"توجه","tavajjoh","n","","attention"],[235,"انسان","ensân","n","","human being"],[236,"پدر","pedar","n","","father"],[237,"بردن","bordan","v","بر/bar","to take (away), to carry; to win"],[238,"پایان","pâyân","n","","end"],[239,"حقوق","hoghugh","n","","rights; salary; law"],[240,"اعلام","e'lâm","n","","announcement (اعلام کردن = to announce)"],[241,"شاید","shâyad","adv","","maybe"],[242,"کل","kol","det","","whole, total"],[243,"خانه","khâne","n","","house, home"],[244,"افزایش","afzâyesh","n","","increase"],[245,"آزاد","âzâd","adj","","free"],[246,"حق","hagh","n","","right; truth"],[247,"رئیس","ra'is","n","","boss, head, president"],[248,"فارسی","fârsi","n","","Persian (language)"],[249,"منطقه","mantaghe","n","","region, area"],[250,"مادر","mâdar","n","","mother"],[251,"انقلاب","enghelâb","n","","revolution"],[252,"جهانی","jahâni","adj","","global, world"],[253,"داستان","dâstân","n","","story"],[254,"جمله","jomle","n","","sentence"],[255,"دنیا","donyâ","n","","world"],[256,"اسم","esm","n","","name"],[257,"میلیون","milyun","num","","million"],[258,"علیه","alayh-e","prep","","against"],[259,"اشاره","eshâre","n","","reference, gesture (اشاره کردن = to point out)"],[260,"برابر","barâbar","adj","","equal (در برابر = against, facing)"],[261,"خانم","khânom","n","","lady, Mrs., wife"],[262,"نتیجه","natije","n","","result"],[263,"فعالیت","fa'âliyat","n","","activity"],[264,"غیر","gheyr","prep","","other than (prefix: غیرممکن = impossible)"],[265,"مجموعه","majmu'e","n","","collection, series"],[266,"موندن","mundan","v","مون/mun","to stay (colloquial for ماندن)"],[267,"نیاز","niyâz","n","","need (نیاز داشتن = to need)"],[268,"ثبت","sabt","n","","registration (ثبت‌نام = sign-up)"],[269,"نوشته","neveshte","n","","writing, text"],[270,"نوع","no'","n","","type, kind"],[271,"خاطر","khâter","n","","mind, memory (به خاطر = because of)"],[272,"قابل","ghâbel","adj","","capable (قابل ... = -able)"],[273,"دوباره","dobâre","adv","","again"],[274,"مانند","mânand","prep","","like, such as (formal)"],[275,"آوردن","âvordan","v","آور/âvar (spoken: یار/yâr)","to bring"],[276,"سمت","samt","n","","direction, side"],[277,"حمله","hamle","n","","attack"],[278,"پر","por","adj","","full"],[279,"صبح","sobh","n","","morning"],[280,"اطلاعات","ettelâ'ât","n","","information"],[281,"سیستم","sistem","n","","system"],[282,"بدن","badan","n","","body"],[283,"چشم","cheshm","n","","eye; (as reply) \"certainly, will do\""],[284,"شرایط","sharâyet","n","","conditions"],[285,"دارای","dârâ-ye","adj","","having, possessing (formal)"],[286,"بد","bad","adj","","bad"],[287,"خواب","khâb","n","","sleep; dream (خواب بودن = to be asleep)"],[288,"مگه","mage","adv","","unless; really? (colloquial for مگر)"],[289,"نسبت","nesbat","n","","relation (نسبت به = toward, compared to)"],[290,"گذشته","gozashte","adj","","past, last (n.: the past)"],[291,"مرکز","markaz","n","","center"],[292,"سؤال","so'âl","n","","question"],[293,"جامعه","jâme'e","n","","society"],[294,"جوان","javân","adj","","young"],[295,"رنگ","rang","n","","colour"],[296,"شورا","shurâ","n","","council"],[297,"پایه","pâye","n","","base, foundation; grade"],[298,"اجتماعی","ejtemâ'i","adj","","social"],[299,"بازار","bâzâr","n","","market, bazaar"],[300,"اسلام","eslâm","n","","Islam"],[301,"کجا","kojâ","adv","","where"],[302,"آهنگ","âhang","n","","song, tune"],[303,"قدرت","ghodrat","n","","power"],[304,"لازم","lâzem","adj","","necessary"],[305,"کودک","kudak","n","","child (formal)"],[306,"لباس","lebâs","n","","clothes, dress"],[307,"ممکن","momken","adj","","possible"],[308,"همان","hamân","pro","","that very, the same"],[309,"جمع","jam'","n","","sum; plural (جمع کردن = to gather)"],[310,"دل","del","n","","heart (emotional) (دلم برات تنگ شده = I miss you)"],[311,"کنترل","kontorol","n","","control"],[312,"مواد","mavâd","n","","materials; drugs"],[313,"کی","key / ki","pro","","when (key); who (ki, colloquial)"],[314,"حتماً","hatman","adv","","definitely, surely"],[315,"طول","tul","n","","length (طول کشیدن = to take time)"],[316,"قانون","ghânun","n","","law"],[317,"مدت","moddat","n","","period, duration"],[318,"همیشه","hamishe","adv","","always"],[319,"قسمت","ghesmat","n","","part, episode"],[320,"آخر","âkhar","adj","","last, end"],[321,"قیمت","gheymat","n","","price"],[322,"کشتن","koshtan","v","کش/kosh","to kill"],[323,"آقا","âghâ","n","","sir, Mr."],[324,"تحت","taht-e","prep","","under (formal)"],[325,"آخرین","âkharin","adj","","last, latest"],[326,"دی","dey","n","","Dey (10th Iranian month)"],[327,"اثر","asar","n","","effect; work (of art)"],[328,"چطور","chetowr","adv","","how"],[329,"عمومی","omumi","adj","","public, general"],[330,"کامل","kâmel","adj","","complete"],[331,"نقش","naghsh","n","","role; design"],[332,"تعداد","te'dâd","n","","number, count"],[333,"درصد","darsad","n","","percent"],[334,"موضوع","mowzu'","n","","subject, topic"],[335,"صدا","sedâ","n","","sound, voice (صدا کردن = to call)"],[336,"آغاز","âghâz","n","","beginning"],[337,"خارج","khârej","n","","outside; abroad"],[338,"واقع","vâghe'","adj","","located (در واقع = in fact)"],[339,"فوتبال","futbâl","n","","football, soccer"],[340,"حرکت","harekat","n","","movement, departure"],[341,"گزارش","gozâresh","n","","report"],[342,"باور","bâvar","n","","belief (باور کردن = to believe)"],[343,"لحظه","lahze","n","","moment"],[344,"تازه","tâze","adj","","fresh, new; just (adv.)"],[345,"چیز","chiz","n","","thing"],[346,"وزیر","vazir","n","","minister"],[347,"سایت","sâyt","n","","website"],[348,"استاد","ostâd","n","","professor, master"],[349,"مدرسه","madrese","n","","school"],[350,"جهت","jahat","n","","direction (جهت = for the purpose of)"],[351,"اقتصادی","eghtesâdi","adj","","economic"],[352,"ازدواج","ezdevâj","n","","marriage (ازدواج کردن = to marry)"],[353,"سطح","sath","n","","level, surface"],[354,"ده","dah","num","","ten"],[355,"شکل","shekl","n","","shape, form"],[356,"نزدیک","nazdik","adj","","near, close"],[357,"احساس","ehsâs","n","","feeling (احساس کردن = to feel)"],[358,"هدف","hadaf","n","","goal, aim"],[359,"لطفاً","lotfan","adv","","please"],[360,"پی","pey","n","","trace (پی بردن = to realize)"],[361,"حالت","hâlat","n","","state, mood"],[362,"مقابل","moghâbel","prep","","opposite, in front of"],[363,"حمایت","hemâyat","n","","support"],[364,"چنین","chenin","det","","such"],[365,"اشتباه","eshtebâh","n","","mistake (اشتباه کردن = to make a mistake)"],[366,"عمل","amal","n","","action; surgery"],[367,"سی","si","num","","thirty"],[368,"فصل","fasl","n","","season; chapter"],[369,"طرح","tarh","n","","plan, design"],[370,"علمی","elmi","adj","","scientific"],[371,"رابطه","râbete","n","","relationship"],[372,"یاد","yâd","n","","memory (یاد گرفتن = to learn; یاد دادن = to teach)"],[373,"منظور","manzur","n","","meaning, intention (منظورت چیه؟ = what do you mean?)"],[374,"اندازه","andâze","n","","size, measure"],[375,"سخت","sakht","adj","","hard, difficult"],[376,"معرفی","mo'arrefi","n","","introduction (معرفی کردن = to introduce)"],[377,"دلار","dolâr","n","","dollar"],[378,"کاملاً","kâmelan","adv","","completely"],[379,"برادر","barâdar","n","","brother"],[380,"اساس","asâs","n","","basis (بر اساس = based on)"],[381,"خط","khatt","n","","line; handwriting"],[382,"آموزش","âmuzesh","n","","education, training"],[383,"عاشق","âshegh","adj","","in love; lover"],[384,"حکومت","hokumat","n","","government, rule"],[385,"عزیز","aziz","adj","","dear"],[386,"حس","hes","n","","feeling, sense"],[387,"تن","tan","n","","body; ton"],[388,"سو","su","n","","direction, side"],[389,"طراحی","tarrâhi","n","","design"],[390,"شکست","shekast","n","","defeat, failure"],[391,"زمینه","zamine","n","","background, field"],[392,"وزارت","vezârat","n","","ministry"],[393,"چهار","chahâr","num","","four"],[394,"داخل","dâkhel","n","","inside"],[395,"رشته","reshte","n","","field of study; string"],[396,"پخش","pakhsh","n","","broadcast, distribution"],[397,"کشته","koshte","adj","","killed"],[398,"ترجمه","tarjome","n","","translation"],[399,"تلاش","talâsh","n","","effort (تلاش کردن = to try)"],[400,"تصویر","tasvir","n","","image"],[401,"قبول","ghabul","n","","acceptance (قبول کردن = to accept)"],[402,"درد","dard","n","","pain"],[403,"نظام","nezâm","n","","system, regime"],[404,"کارت","kârt","n","","card"],[405,"طریق","tarigh","n","","way (از طریق = via)"],[406,"ماشین","mâshin","n","","car; machine"],[407,"مربوط","marbut","adj","","related"],[408,"منتشر","montasher","adj","","published (منتشر کردن = to publish)"],[409,"موسیقی","musighi","n","","music"],[410,"ترکیه","torkiye","n","","Turkey"],[411,"وضعیت","vaz'iyat","n","","situation"],[412,"بررسی","barresi","n","","review, examination"],[413,"برا","barâ","prep","","for (colloquial for برای)"],[414,"فردا","fardâ","adv","","tomorrow"],[415,"بیان","bayân","n","","expression, statement"],[416,"امشب","emshab","adv","","tonight"],[417,"سوم","sevvom","adj","","third"],[418,"فهمیدن","fahmidan","v","فهم/fahm","to understand"],[419,"حدود","hodud","n","","about, approximately; limits"],[420,"ارزش","arzesh","n","","value"],[421,"ویژه","vizhe","adj","","special"],[422,"پا","pâ","n","","foot, leg"],[423,"امنیت","amniyat","n","","security"],[424,"حساب","hesâb","n","","account; bill"],[425,"نیرو","niru","n","","force, power"],[426,"کمتر","kamtar","adj","","less"],[427,"تبدیل","tabdil","n","","conversion (تبدیل شدن = to turn into)"],[428,"علوم","olum","n","","sciences"],[429,"دریافت","daryâft","n","","receipt (دریافت کردن = to receive)"],[430,"صحبت","sohbat","n","","conversation (صحبت کردن = to talk)"],[431,"پنج","panj","num","","five"],[432,"زیاد","ziyâd","adj","","a lot, much, many"],[433,"بسته","baste","adj","","closed; package (n.)"],[434,"منابع","manâbe'","n","","sources, resources"],[435,"خارجی","khâreji","adj","","foreign"],[436,"رسید","resid","n","","receipt"],[437,"کلی","kolli","adj","","general; a lot (colloquial)"],[438,"به‌خاطر","be-khâter-e","prep","","because of"],[439,"خواندن","khândan","v","خوان/khân (spoken: خون/khun)","to read; to sing"],[440,"حاضر","hâzer","adj","","present, ready"],[441,"اهل","ahl","adj","","from, native of (اهل کجایی؟ = where are you from?)"],[442,"مدیر","modir","n","","manager, director"],[443,"دانلود","dânlod","n","","download"],[444,"برگزار","bargozâr","adj","","held (برگزار شدن = to be held)"],[445,"چین","chin","n","","China"],[446,"هی","hey","intj","","hey!"],[447,"جون","jun","n","","dear; life (colloquial for جان)"],[448,"کوتاه","kutâh","adj","","short"],[449,"اجازه","ejâze","n","","permission (اجازه دادن = to allow)"],[450,"جریان","jariyân","n","","flow, current; story"],[451,"دسته","daste","n","","group, bunch; handle"],[452,"نامه","nâme","n","","letter"],[453,"تلویزیون","televizyon","n","","television"],[454,"آماده","âmâde","adj","","ready"],[455,"کلاس","kelâs","n","","class"],[456,"انگار","engâr","adv","","as if"],[457,"عالی","âli","adj","","excellent"],[458,"پایین","pâyin","adv","","down, below"],[459,"کاهش","kâhesh","n","","decrease"],[460,"اینترنت","internet","n","","internet"],[461,"سریال","seriyâl","n","","TV series"],[462,"انگلیسی","engelisi","n","","English"],[463,"عوض","avaz","n","","exchange (عوض کردن = to change)"],[464,"محل","mahal","n","","place, location"],[465,"دستگاه","dastgâh","n","","device, machine"],[466,"حل","hall","n","","solution (حل کردن = to solve)"],[467,"آیا","âyâ","adv","","(question word, formal: whether)"],[468,"انتخابات","entekhâbât","n","","elections"],[469,"طی","tey-ye","prep","","during"],[470,"نمایش","namâyesh","n","","show, display"],[471,"شهرستان","shahrestân","n","","county, town"],[472,"قهرمان","ghahremân","n","","hero, champion"],[473,"افتادن","oftâdan","v","افت/oft","to fall"],[474,"سفر","safar","n","","trip, journey"],[475,"موفق","movaffagh","adj","","successful"],[476,"درس","dars","n","","lesson (درس خواندن = to study)"],[477,"موارد","mavâred","n","","cases, items"],[478,"برد","bord","n","","win; range"],[479,"موقع","mowghe'","n","","time, moment (موقع = when)"],[480,"دوران","dowrân","n","","era, period"],[481,"اقتصاد","eghtesâd","n","","economy"],[482,"فروش","forush","n","","sale"],[483,"آره","âre","adv","","yeah (colloquial)"],[484,"تموم","tamum","adj","","finished (colloquial for تمام)"],[485,"بلند","boland","adj","","tall, long, loud"],[486,"بیماری","bimâri","n","","illness"],[487,"سری","seri","n","","series, time (یه سری = a bunch)"],[488,"سرعت","sor'at","n","","speed"],[489,"خرید","kharid","n","","shopping, purchase"],[490,"مدیریت","modiriyat","n","","management"],[491,"فشار","feshâr","n","","pressure"],[492,"رفتار","raftâr","n","","behaviour"],[493,"اتفاق","ettefâgh","n","","event, incident (اتفاق افتادن = to happen)"],[494,"دین","din","n","","religion"],[495,"شامل","shâmel","adj","","including"],[496,"سیاست","siyâsat","n","","politics, policy"],[497,"بعضی","ba'zi","det","","some"],[498,"ارائه","erâ'e","n","","presentation"],[499,"توسعه","towse'e","n","","development"],[500,"پیشنهاد","pishnahâd","n","","suggestion, offer"],[501,"اتاق","otâgh","n","","room"],[502,"رد","radd","n","","rejection; trace (رد شدن = to pass)"],[503,"مدل","model","n","","model, style"],[504,"حداقل","hadde aghal","adv","","at least"],[505,"غذا","ghazâ","n","","food"],[506,"ترک","tark","n","","leaving, quitting (ترک کردن = to leave)"],[507,"آینده","âyande","n","","future"],[508,"شاه","shâh","n","","king, shah"],[509,"استخدام","estekhdâm","n","","hiring, employment"],[510,"روشن","roshan","adj","","on, bright, clear (روشن کردن = to turn on)"],[511,"داخلی","dâkheli","adj","","internal, domestic"],[512,"ممنون","mamnun","adj","","thank you, grateful"],[513,"پزشکی","pezeshki","n","","medicine (field)"],[514,"بحث","bahs","n","","discussion, argument"],[515,"فعال","fa'âl","adj","","active"],[516,"بند","band","n","","strap, clause"],[517,"افغانستان","afghânestân","n","","Afghanistan"],[518,"مشخص","moshakhkhas","adj","","specific, clear"],[519,"اخبار","akhbâr","n","","news"],[520,"عراق","erâgh","n","","Iraq"],[521,"کس","kas","n","","person (هیچ کس = nobody)"],[522,"صفحه","safhe","n","","page; screen"],[523,"صد","sad","num","","hundred"],[524,"انرژی","enerzhi","n","","energy"],[525,"تعریف","ta'rif","n","","definition; praise (تعریف کردن = to tell, to praise)"],[526,"زندان","zendân","n","","prison"],[527,"کسب","kasb","n","","acquiring (کسب و کار = business)"],[528,"رسمی","rasmi","adj","","official, formal"],[529,"واحد","vâhed","n","","unit"],[530,"مسیر","masir","n","","route"],[531,"شعر","she'r","n","","poem, poetry"],[532,"تصمیم","tasmim","n","","decision (تصمیم گرفتن = to decide)"],[533,"آزادی","âzâdi","n","","freedom"],[534,"زنگ","zang","n","","bell (زنگ زدن = to call, ring)"],[535,"موجود","mowjud","adj","","available, existing"],[536,"زیبا","zibâ","adj","","beautiful"],[537,"بانک","bânk","n","","bank"],[538,"سن","senn","n","","age"],[539,"اعتماد","e'temâd","n","","trust"],[540,"دقیقه","daghighe","n","","minute"],[541,"ماندن","mândan","v","مان/mân","to stay"],[542,"سیاه","siyâh","adj","","black"],[543,"درک","dark","n","","understanding"],[544,"سوریه","suriye","n","","Syria"],[545,"خیابان","khiyâbân","n","","street"],[546,"یافتن","yâftan","v","یاب/yâb","to find (formal)"],[547,"سنگ","sang","n","","stone"],[548,"نظامی","nezâmi","adj","","military"],[549,"سعی","sa'y","n","","effort (سعی کردن = to try)"],[550,"مراسم","marâsem","n","","ceremony"],[551,"بله","bale","adv","","yes"],[552,"مال","mâl","n","","property (مال من = mine)"],[553,"نفت","naft","n","","oil"],[554,"مالی","mâli","adj","","financial"],[555,"روزنامه","ruznâme","n","","newspaper"],[556,"نماینده","namâyande","n","","representative"],[557,"انتظار","entezâr","n","","expectation; waiting"],[558,"متوجه","motavajjeh","adj","","aware (متوجه شدن = to notice, understand)"],[559,"بلکه","balke","conj","","but rather"],[560,"هزینه","hazine","n","","cost"],[561,"گرم","garm","adj","","warm; gram (n.)"],[562,"طور","towr","n","","manner (این طور = like this)"],[563,"مرکزی","markazi","adj","","central"],[564,"سبک","sabk","n","","style; light (adj., sabok)"],[565,"پیام","payâm","n","","message"],[566,"همسر","hamsar","n","","spouse"],[567,"قتل","ghatl","n","","murder"],[568,"طبیعی","tabi'i","adj","","natural"],[569,"فضا","fazâ","n","","space"],[570,"تشکیل","tashkil","n","","formation"],[571,"مرحله","marhale","n","","stage"],[572,"گونه","gune","n","","cheek; kind"],[573,"منتظر","montazer","adj","","waiting (منتظر بودن = to wait)"],[574,"تجربه","tajrobe","n","","experience"],[575,"نسخه","noskhe","n","","version; prescription"],[576,"انتقال","enteghâl","n","","transfer"],[577,"سفید","sefid","adj","","white"],[578,"خودرو","khodrow","n","","vehicle, car"],[579,"آتش","âtash","n","","fire"],[580,"گیر","gir","n","","stuck (گیر افتادن = to get stuck)"],[581,"اعضا","a'zâ","n","","members"],[582,"قلب","ghalb","n","","heart"],[583,"ساده","sâde","adj","","simple"],[584,"نفس","nafas","n","","breath (نفس کشیدن = to breathe)"],[585,"آلبوم","âlbom","n","","album"],[586,"اروپا","orupâ","n","","Europe"],[587,"ارتباط","ertebât","n","","connection, communication"],[588,"حوزه","howze","n","","field, domain"],[589,"حد","hadd","n","","limit"],[590,"همکاری","hamkâri","n","","cooperation"],[591,"دستور","dastur","n","","order; grammar"],[592,"کوچک","kuchak","adj","","small"],[593,"دفاع","defâ'","n","","defence"],[594,"عضو","ozv","n","","member"],[595,"فرد","fard","n","","individual, person"],[596,"لذت","lezzat","n","","pleasure (لذت بردن = to enjoy)"],[597,"واقعی","vâghe'i","adj","","real"],[598,"هنر","honar","n","","art"],[599,"خاک","khâk","n","","soil, dust"],[600,"ساختن","sâkhtan","v","ساز/sâz","to build, to make"],[601,"میزان","mizân","n","","amount, level"],[602,"روسیه","rusiye","n","","Russia"],[603,"راحت","râhat","adj","","comfortable, easy"],[604,"کد","kod","n","","code"],[605,"خاص","khâss","adj","","special, specific"],[606,"شمال","shomâl","n","","north"],[607,"دهه","dahe","n","","decade"],[608,"ساختمان","sâkhtemân","n","","building"],[609,"شهید","shahid","n","","martyr"],[610,"سگ","sag","n","","dog"],[611,"سید","seyyed","n","","Seyyed (title)"],[612,"اجرا","ejrâ","n","","performance, execution"],[613,"جلو","jelo","adv","","front, forward"],[614,"شخصی","shakhsi","adj","","personal, private"],[615,"شخصیت","shakhsiyat","n","","personality, character"],[616,"پرداخت","pardâkht","n","","payment"],[617,"بعدی","ba'di","adj","","next"],[618,"سایر","sâyer","det","","other"],[619,"احتمال","ehtemâl","n","","probability"],[620,"تولد","tavallod","n","","birth (تولدت مبارک = happy birthday)"],[621,"اضافه","ezâfe","n","","addition (اضافه کردن = to add)"],[622,"جدا","jodâ","adj","","separate (جدا شدن = to separate)"],[623,"خنده","khande","n","","laughter"],[624,"پروژه","prozhe","n","","project"],[625,"پاسخ","pâsokh","n","","answer (formal)"],[626,"علت","ellat","n","","cause"],[627,"معنی","ma'ni","n","","meaning"],[628,"اداره","edâre","n","","office, administration"],[629,"نور","nur","n","","light"],[630,"کمی","kami","adv","","a little"],[631,"مبارزه","mobâreze","n","","fight, struggle"],[632,"آمار","âmâr","n","","statistics"],[633,"کاربرد","kârbord","n","","use, application"],[634,"راست","râst","adj","","right; true"],[635,"اونجا","unjâ","adv","","there (colloquial)"],[636,"باد","bâd","n","","wind"],[637,"رهبر","rahbar","n","","leader"],[638,"معروف","ma'ruf","adj","","famous"],[639,"جنسی","jensi","adj","","sexual"],[640,"ارتش","artesh","n","","army"],[641,"برق","bargh","n","","electricity"],[642,"دروغ","dorugh","n","","lie (دروغ گفتن = to lie)"],[643,"علم","elm","n","","science, knowledge"],[644,"تماس","tamâs","n","","contact (تماس گرفتن = to call)"],[645,"امور","omur","n","","affairs"],[646,"امکان","emkân","n","","possibility"],[647,"ابتدا","ebtedâ","n","","beginning"],[648,"مسابقه","mosâbeghe","n","","competition, match"],[649,"محیط","mohit","n","","environment"],[650,"خواهر","khâhar","n","","sister"],[651,"فراموش","farâmush","adj","","forgotten (فراموش کردن = to forget)"],[652,"نمونه","nemune","n","","example, sample"],[653,"فرستادن","ferestâdan","v","فرست/ferest","to send"],[654,"دشمن","doshman","n","","enemy"],[655,"کدوم","kodum","det","","which (colloquial for کدام)"],[656,"استقلال","esteghlâl","n","","independence"],[657,"ضد","zedd","prep","","anti-, against"],[658,"مهر","mehr","n","","Mehr (7th Iranian month); kindness; stamp"],[659,"رسانه","resâne","n","","media"],[660,"مو","mu","n","","hair"],[661,"پرواز","parvâz","n","","flight"],[662,"حفظ","hefz","n","","preservation (حفظ کردن = to memorize, preserve)"],[663,"هفت","haft","num","","seven"],[664,"تأثیر","ta'sir","n","","effect, influence"],[665,"انواع","anvâ'","n","","types, kinds"],[666,"فارس","fârs","n","","Fars (province); Persian"],[667,"احتمالاً","ehtemâlan","adv","","probably"],[668,"جز","joz","prep","","except"],[669,"رشد","roshd","n","","growth"],[670,"مامان","mâmân","n","","mom"],[671,"علاقه","alâghe","n","","interest (علاقه داشتن = to be interested)"],[672,"گاهی","gâhi","adv","","sometimes"],[673,"سینما","sinamâ","n","","cinema"],[674,"رهبری","rahbari","n","","leadership"],[675,"مسئول","mas'ul","adj","","responsible"],[676,"درمان","darmân","n","","treatment"],[677,"فوق","fowgh","adj","","above, super- (فوق‌العاده = extraordinary)"],[678,"دفتر","daftar","n","","office; notebook"],[679,"روح","ruh","n","","soul, spirit"],[680,"مقاومت","moghâvemat","n","","resistance"],[681,"عربستان","arabestân","n","","Saudi Arabia"],[682,"اونا","unâ","pro","","they (colloquial)"],[683,"ثابت","sâbet","adj","","fixed, constant (ثابت کردن = to prove)"],[684,"طبق","tebgh-e","prep","","according to"],[685,"عدم","adam","n","","lack, non- (formal)"],[686,"مثلاً","masalan","adv","","for example"],[687,"مصرف","masraf","n","","consumption"],[688,"معمولاً","ma'mulan","adv","","usually"],[689,"هنگام","hengâm","n","","time (هنگام = when, formal)"],[690,"جالب","jâleb","adj","","interesting"],[691,"ذهن","zehn","n","","mind"],[692,"نجات","nejât","n","","rescue (نجات دادن = to save)"],[693,"دید","did","n","","view, sight"],[694,"تک","tak","adj","","single"],[695,"حذف","hazf","n","","removal, elimination"],[696,"خوشحال","khoshhâl","adj","","happy"],[697,"عصر","asr","n","","afternoon, evening; era"],[698,"دانش","dânesh","n","","knowledge"],[699,"نیمه","nime","n","","half"],[700,"ماست","mâst","n","","yogurt"],[701,"مسئله","mas'ale","n","","issue, problem"],[702,"مقام","maghâm","n","","position, official"],[703,"دارو","dâru","n","","medicine (drug)"],[704,"روابط","ravâbet","n","","relations"],[705,"فاصله","fâsele","n","","distance"],[706,"دیگران","digarân","pro","","others"],[707,"عمر","omr","n","","lifetime"],[708,"بیست","bist","num","","twenty"],[709,"دولتی","dowlati","adj","","governmental, state"],[710,"رژیم","rezhim","n","","regime; diet"],[711,"واکنش","vâkonesh","n","","reaction"],[712,"اصل","asl","n","","principle, origin"],[713,"هوا","havâ","n","","air, weather"],[714,"امید","omid","n","","hope (امیدوارم = I hope)"],[715,"بازیگر","bâzigar","n","","actor"],[716,"متفاوت","motafâvet","adj","","different"],[717,"روستا","rustâ","n","","village"],[718,"درخواست","darkhâst","n","","request"],[719,"برتر","bartar","adj","","superior, top"],[720,"ماده","mâdde","n","","substance; article (law)"],[721,"همچین","hamchin","det","","such (colloquial)"],[722,"بخشیدن","bakhshidan","v","بخش/bakhsh","to forgive; to give (ببخشید = excuse me)"],[723,"باشگاه","bâshgâh","n","","club, gym"],[724,"ن
