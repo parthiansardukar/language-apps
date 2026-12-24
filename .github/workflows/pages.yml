@@ -32,6 +32,10 @@ jobs:
             rsvg-convert -w 192 -h 192 icons/$app.svg -o _site/$app/icons/icon-192.png
             rsvg-convert -w 180 -h 180 icons/$app.svg -o _site/$app/icons/apple-touch-icon.png
           done
+      - name: Assemble Vignette
+        run: |
+          bash vignette/build.sh
+          cp -r vignette/_site _site/vignette
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
