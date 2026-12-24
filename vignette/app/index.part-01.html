@@ -1,0 +1,700 @@
+.crit b{color:var(--t1);font-size:13px;font-weight:600}
+.crit i{font-style:normal;font:500 10.5px var(--m);color:var(--t3)}
+.crit.done{opacity:.45;border-color:var(--ln)}
+#crit>.chip{align-self:flex-end;background:rgba(14,14,14,.9)}
+.fref{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--t3);padding:4px 8px;border-radius:10px;border:1px dashed var(--ln3);white-space:nowrap;margin-left:6px}
+.fref svg.i{width:12px;height:12px}
+.fref:hover{color:var(--t1)}
+.descr{margin:10px 0 0}
+.descr .row{display:flex;gap:6px}
+.descr .tin{height:28px;font-size:12px}
+.pgh{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--t4);margin:10px 0 4px;font-weight:600}
+.refrow{display:grid;grid-template-columns:1fr 28px 1fr;gap:8px;align-items:center;margin-bottom:10px}
+.refarrow{text-align:center;color:var(--t3);font-size:18px}
+.refme{color:var(--t3);font-size:11.5px}
+.refdesc{color:var(--t2);font-style:italic;margin-top:8px!important}
+#ref-name{width:100%;height:34px;font-size:15px}
+.cull{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto}
+.cullr{display:grid;grid-template-columns:20px 64px minmax(0,1fr);gap:10px;align-items:center;padding:5px;border-radius:6px}
+.cullr img{width:64px;height:44px;object-fit:cover;border-radius:3px}
+.cullr b{display:block;color:var(--t1);font-weight:500}
+.cullr span{font-size:11px;color:var(--t3)}
+.cullr.pick{background:var(--bg2);box-shadow:inset 2px 0 0 #e9e9e9}
+.altr{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;margin:6px 0}
+.altr textarea{height:auto;padding:6px 8px;resize:vertical;font-size:12px;line-height:1.4}
+#app[data-tool="object"] #view{cursor:crosshair}
+.dlg .box.wide2{width:min(760px,100%)}
+.story{display:grid;grid-template-columns:270px minmax(0,1fr);gap:18px;align-items:start}
+#story-prev{width:270px;height:480px;border-radius:6px;box-shadow:0 12px 40px rgba(0,0,0,.5);background:#111}
+.story-pick{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.story-pick .lref{width:64px;height:46px}
+.story-pick canvas{width:100%;height:100%;display:block}
+.set-refs .lref{width:64px;height:46px}
+.set-refs .lref.med{display:flex;align-items:center;justify-content:center;font-size:11px;line-height:1.15;text-align:center;background:var(--bg2);color:var(--t2);padding:4px}
+.set-car{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:10px 2px 12px;margin:6px 0}
+.set-s{flex:none;width:min(220px,62vw);scroll-snap-align:start;display:flex;flex-direction:column;gap:5px;transition:opacity .2s}
+.set-s.off{opacity:.45}
+.set-fr{position:relative;aspect-ratio:4/5;background:#0b0b0b;border-radius:6px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.set-fr canvas{width:100%;height:100%;object-fit:cover;display:block}
+.set-s.before .set-fr{box-shadow:inset 0 0 0 2px var(--t3)}
+.set-tag{position:absolute;left:6px;top:6px;background:rgba(0,0,0,.66);color:#fff;font-size:11px;padding:2px 7px;border-radius:9px}
+.set-bar{display:flex;align-items:center;gap:4px}
+.set-bar .ib{width:28px;height:28px}
+.set-use{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--t2);margin-right:auto}
+.set-bf.on{background:var(--t1);color:var(--bg0)}
+.set-nm{font-size:11px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-note{font-size:11px;color:var(--t2)}
+.set-say{border-left:2px solid var(--t3);padding-left:8px}
+.pal-bg{position:absolute;inset:0;z-index:45;background:rgba(0,0,0,.45);display:flex;justify-content:center;align-items:flex-start;padding:12vh 16px 16px}
+.pal{width:min(560px,100%);background:var(--bg1);border:1px solid var(--ln2);border-radius:8px;box-shadow:0 30px 80px rgba(0,0,0,.6);display:flex;flex-direction:column;max-height:70vh;overflow:hidden}
+.pal-in{background:transparent;border:0;border-bottom:1px solid var(--ln);color:var(--t1);font:400 15px var(--f);padding:14px 16px;outline:none}
+.pal-l{overflow:auto;padding:4px 0}
+.pal-g{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--t4);padding:10px 16px 3px}
+.pal-i{display:flex;align-items:center;gap:10px;padding:7px 16px;cursor:default;color:var(--t2)}
+.pal-i.on{background:var(--bg3);color:var(--t1)}
+.pal-n{flex:none}
+.pal-s{font-size:11px;color:var(--t4)}
+.pal-k{margin-left:auto;display:flex;gap:3px}
+.pal-k kbd,.keysheet kbd{font:500 10.5px var(--f);background:var(--bg3);border:1px solid var(--ln2);border-bottom-width:2px;border-radius:4px;padding:1px 5px;color:var(--t1)}
+.pal-e{padding:14px 16px;color:var(--t3)}
+.pal-f{border-top:1px solid var(--ln);padding:7px 16px;font-size:11px;color:var(--t4)}
+.keysheet{columns:2 300px;column-gap:28px}
+.keysheet .ks{break-inside:avoid;margin-bottom:14px}
+.keysheet h3{font:600 11px var(--f);letter-spacing:.06em;text-transform:uppercase;color:var(--t3);margin:0 0 6px}
+.keysheet .keys{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;align-items:center}
+.cmpv{position:absolute;inset:0;z-index:30;background:var(--bg0);display:flex;flex-direction:column}
+.cmp-bar{flex:none;height:44px;display:flex;align-items:center;gap:14px;padding:0 10px 0 var(--gut);border-bottom:1px solid var(--ln)}
+.cmp-bar b{font-weight:600;color:var(--t1)}
+.cmp-hint{font-size:11px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.cmp-x{margin-left:auto}
+.cmp-body{flex:1;min-height:0;display:grid;gap:6px;padding:8px}
+.cmpv.compare .cmp-body{grid-template-columns:1fr 1fr}
+.cmp-pane{position:relative;min-width:0;min-height:0;background:#0b0b0b;border-radius:4px;overflow:hidden;cursor:zoom-in}
+.cmp-pane canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cmp-pane.sel{box-shadow:inset 0 0 0 1px var(--t3)}
+.cmp-lab{position:absolute;left:8px;top:8px;display:flex;gap:8px;align-items:baseline;background:rgba(0,0,0,.6);color:#ddd;font-size:11.5px;padding:3px 8px;border-radius:4px;max-width:calc(100% - 16px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmp-lab b{color:#fff;font-weight:600}
+.cmp-badges{position:absolute;left:8px;bottom:8px;display:flex;gap:5px;flex-wrap:wrap}
+.cbadge{font-size:11px;padding:2px 8px;border-radius:9px;background:rgba(0,0,0,.66);color:#e6e6e6;border:1px solid rgba(255,255,255,.18)}
+.cbadge.best{background:#e9e9e9;color:#111;border-color:#e9e9e9}
+.cbadge.soft{color:#f0b08a;border-color:rgba(240,176,138,.4)}
+.cbadge.cl{border-style:dashed}
+.cbadge.cl.warn{color:#f3c27a}
+.cmp-foot{flex:none;display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:10px var(--gutr) 12px var(--gut);border-top:1px solid var(--ln)}
+.cmp-foot .msg{margin-right:auto;color:var(--t2);font-size:11.5px}
+.srv-t{position:relative;min-width:0;min-height:0;background:#0b0b0b;border-radius:4px;overflow:hidden;transition:opacity .18s,transform .18s;outline-offset:-2px}
+.srv-t.gone{opacity:0;transform:scale(.94)}
+.srv-t{display:flex;flex-direction:column}
+.srv-fr{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:6px 6px 0}
+.srv-cap{flex:none;height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;font-size:11.5px;color:var(--t2);min-width:0}
+.srv-nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.srv-cap .cmp-badges{position:static;margin-left:auto;flex-wrap:nowrap}
+.srv-fr img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.srv-x{position:absolute;right:6px;top:6px;background:rgba(0,0,0,.6)!important;opacity:.0;transition:opacity .15s}
+.srv-t:hover .srv-x,.srv-t:focus-within .srv-x,.srv-t:focus .srv-x{opacity:1}
+@media (hover:none){.srv-x{opacity:1}}
+@media (max-width:760px){.cmpv.compare .cmp-body{grid-template-columns:1fr;grid-template-rows:1fr 1fr}.cmp-hint{display:none}.cmp-foot{flex-wrap:wrap}.cmp-foot .msg{flex-basis:100%}}
+.laskw{flex:none;padding:0 var(--gutr) 8px var(--gut)}
+.lask{display:flex;gap:6px;align-items:center;max-width:760px}
+.lask .tin{flex:1;min-width:0;height:32px}
+.batch .b-ops{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 10px}
+.b-rows{display:flex;flex-direction:column;gap:4px;max-height:52vh;overflow:auto}
+.b-row{display:grid;grid-template-columns:18px 72px 14px 72px minmax(0,1fr);gap:8px;align-items:center;padding:4px;border-radius:5px;cursor:pointer}
+.b-row:hover{background:var(--bg2)}
+.b-row.off{opacity:.45}
+.b-row img,.b-row canvas{width:72px;height:50px;object-fit:cover;border-radius:3px;display:block;background:#0b0b0b}
+.b-row b{display:block;color:var(--t1);font-weight:500}
+.b-row span{font-size:11px;color:var(--t3)}
+.b-arr{color:var(--t4);text-align:center}
+.carousel .car-strip{display:flex;gap:3px;overflow-x:auto;padding:4px 0 12px;margin-bottom:6px}
+.car-s{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;animation:tin .3s both}
+.car-s canvas{width:108px;height:auto;display:block;box-shadow:0 6px 16px rgba(0,0,0,.4)}
+.car-s .num{color:var(--t3);font-size:10px}
+.car-n{display:flex;align-items:center;gap:10px}
+.car-n .num{font-size:14px;min-width:20px;text-align:center;color:var(--t1)}
+@media (max-width:820px), (pointer:coarse) and (max-height:500px){.story{grid-template-columns:1fr}#story-prev{width:180px;height:320px;margin:0 auto}}
+#b-claude svg.i{width:16px;height:16px}
+#app[data-mode="simple"] #top .ib svg,#app[data-mode="simple"] #top .ib{filter:drop-shadow(0 1px 3px rgba(0,0,0,.55))}
+#b-claude[aria-expanded="true"]{background:rgba(255,255,255,.92);color:#0b0b0b;border-color:transparent}
+#b-claude .gdot{position:absolute;right:6px;top:6px;width:8px;height:8px;border-radius:50%;background:#ffb36b;box-shadow:0 0 0 2px rgba(12,12,12,.8)}
+#ghosttip{position:absolute;right:12px;z-index:7;max-width:240px;height:32px;padding:0 12px;border-radius:16px;background:rgba(12,12,12,.82);border:1px solid rgba(255,255,255,.14);color:#fff;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .25s,transform .25s}
+#ghosttip.out{opacity:0;transform:translateY(6px)}
+#ask{transform-origin:100% 100%}
+#ask.opening{animation:askIn .22s cubic-bezier(.3,1.35,.5,1)}
+@keyframes askIn{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+#ask.mini .in,#ask.mini .sug,#ask.mini .priv{display:none!important}
+@media (prefers-reduced-motion:reduce){#ask.opening{animation:none}#b-claude{transition:none}}
+#b-mode{height:28px;min-height:0;align-items:center;align-self:center;padding:0 11px;border-radius:14px;border:1px solid var(--ln2);color:var(--t1);font-weight:600;font-size:11.5px;letter-spacing:.03em}
+#b-mode:hover{background:var(--bg3)}
+#view:has(#invite:not([hidden])) #hint,#view:has(#invite:not([hidden])) #b-claude{visibility:hidden}
+#view:has(#reward) #cta,#view:has(#reward) #b-claude,#view:has(#reward) #ghosttip,#view:has(#reward) #crit,#view:has(#reward) #ask{visibility:hidden}
+.seg2{display:flex;border:1px solid var(--ln2);border-radius:14px;padding:2px;gap:2px}
+.seg2 button{height:22px;padding:0 10px;border-radius:11px;font-size:11.5px;font-weight:600;color:var(--t3)}
+.seg2 button.on{background:#e6e6e6;color:#0c0c0c}
+/* invitation */
+#invite{position:fixed;inset:0;z-index:30;background:radial-gradient(120% 80% at 50% 30%,#1c1a18,#0b0b0b 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;transition:opacity .3s}
+#app[data-theme="light"] #invite{background:radial-gradient(120% 80% at 50% 30%,#fbfaf7,#e9e8e4 70%)}
+#invite.gone{opacity:0;pointer-events:none}
+#invite{flex-direction:row;gap:56px;padding:40px 56px}
+#invite .ileft{display:flex;flex-direction:column;align-items:center;gap:14px;flex:0 1 auto;min-width:0}
+#invite .ibody{display:flex;flex-direction:column;align-items:flex-start;text-align:left;position:relative;z-index:1;max-width:400px}
+#invite .ibody p{max-width:360px}
+#invite .ihero{position:relative;width:min(60vw,780px,calc((100vh - 150px) * 1.6));aspect-ratio:16/10;border-radius:3px;overflow:hidden;background:#141312;box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.06)}
+#invite .ihf{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .9s cubic-bezier(.4,0,.2,1),transform 3.6s linear;transform:scale(1.035)}
+#invite .ihf.on{opacity:1;transform:scale(1)}
+#invite .ihcap{position:absolute;left:16px;bottom:14px;z-index:2;font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.9);text-shadow:0 1px 8px rgba(0,0,0,.6)}
+#invite .ihstrip{display:flex;gap:8px;height:48px}
+#invite .ihstrip:has(> :only-child){visibility:hidden}   /* the strip shows once there is a second look to move to */
+#invite .ihc{width:48px;height:48px;border-radius:7px;opacity:.55;transition:opacity .3s,transform .3s cubic-bezier(.3,1.4,.5,1),box-shadow .3s}
+#invite .ihc.on{opacity:1;transform:translateY(-3px);box-shadow:0 0 0 2px #fff}
+#invite .ilab{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--t2);margin:30px 0 10px}
+#invite .demos{margin-top:0;width:100%}
+#invite .itiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%}
+#invite .itile{display:flex;flex-direction:column;gap:6px;align-items:flex-start;padding:0;border-radius:10px;color:var(--t1);font-size:13px;font-weight:500;min-height:44px;text-align:left}
+#invite .itile canvas{width:100%;aspect-ratio:4/3;height:auto;border-radius:9px;background:#1b1b1b;display:block;box-shadow:0 8px 24px rgba(0,0,0,.35);transition:transform .25s cubic-bezier(.3,1.4,.5,1)}
+#invite .itile:hover canvas{transform:translateY(-3px)}
+#invite .itile span{padding-left:2px}
+/* five samples: on a phone they sit in one row that scrolls sideways, the fourth peeking in so the row reads as more */
+@media (max-width:700px),(max-height:500px) and (orientation:landscape){#invite .itiles{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:0 -16px;padding:0 16px 4px;width:auto;scroll-padding:0 16px;gap:10px}
+  #invite .itiles::-webkit-scrollbar{display:none}
+  #invite .itile{flex:0 0 min(calc((100vw - 32px - 20px) / 3.35), 124px);scroll-snap-align:start}}
+@media (prefers-reduced-motion:reduce){#invite .ihf{transition:none;transform:none}}
+#invite .imark{display:flex;align-items:center;gap:9px;font-size:12px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--t2);margin-bottom:28px}
+#invite .imark i{width:12px;height:12px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#fff,#c8a27a 55%,#7a3a1a);box-shadow:0 0 18px rgba(255,170,110,.5)}
+#invite h4{margin:0 0 8px;font-size:28px;font-weight:600;letter-spacing:-.02em;max-width:420px;line-height:1.15}
+#invite p{margin:0;color:var(--t2);font-size:14px;line-height:1.5;max-width:340px}
+#invite .big{margin-top:26px;width:min(320px,100%);height:52px;border-radius:26px;background:#efefef;color:#0b0b0b;font-weight:600;font-size:16px;display:flex;align-items:center;justify-content:center;gap:9px}
+#invite .big:hover{background:#fff}
+#app[data-theme="light"] #invite .big{background:#161616;color:#fff}
+#invite .demos{margin-top:22px}
+#invite .x{position:absolute;right:max(10px,env(safe-area-inset-right,0px));top:10px;width:44px;height:44px}
+@media (max-width:820px), (pointer:coarse) and (max-height:500px){
+  #app[data-mode="simple"] #top .grp.r:not(.keep){display:none}
+  #simple .spanel{height:152px}
+  #simple .stools{height:54px}
+  .stool{gap:3px}
+  /* the photo is the hero: edge to edge, the bar floats over it */
+  #app[data-mode="simple"] #top{position:absolute;left:0;right:0;top:0;height:64px;align-items:center;padding-top:2px;padding-bottom:16px;box-sizing:border-box;background:linear-gradient(rgba(0,0,0,.66),rgba(0,0,0,.34) 60%,rgba(0,0,0,0));border-bottom:0;-webkit-backdrop-filter:none;backdrop-filter:none}
+  #app[data-mode="simple"][data-theme="light"] #top{background:linear-gradient(rgba(240,240,238,.82),rgba(240,240,238,.4) 70%,rgba(240,240,238,0))}
+  #app[data-mode="simple"] #main{height:100%}
+  #app[data-mode="simple"] #top .brand span{display:inline;font-size:10.5px;letter-spacing:.06em;white-space:nowrap}#app[data-mode="simple"] #top .brand{gap:6px}
+  #app[data-mode="simple"] #top .ib{width:38px;height:44px;flex:none}
+  #app[data-mode="simple"] #top #b-export{width:40px;height:44px;flex:none}
+  #app[data-mode="simple"] #top #b-mode{height:40px;border-radius:20px;font-size:12px;flex:none}
+  #app[data-mode="simple"] #top .brand{flex:1 1 auto;min-width:0;overflow:hidden;height:44px;margin:0 4px 0 0}
+  #app[data-mode="simple"] #top>*{align-self:center;margin-top:0;margin-bottom:0}
+  #app[data-mode="simple"] #b-before-m{display:none}
+  #app[data-mode="simple"] #cap{top:58px;border-radius:16px;background:rgba(12,12,12,.7);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-color:rgba(255,255,255,.12)}
+  #app[data-mode="simple"] #lookname{top:62px}
+  #app[data-mode="simple"] #lab-a,#app[data-mode="simple"] #lab-b{top:58px}
+  #app[data-mode="simple"] #cta{display:none!important}
+  #invite h4{font-size:24px}
+  #invite{flex-direction:column;justify-content:flex-start;align-items:stretch;gap:0;padding:0 16px 20px;overflow-y:auto}
+  #invite .ileft{margin:0 -16px;gap:0;position:relative}
+  #invite .ihero{width:100%;aspect-ratio:auto;height:clamp(170px,calc(100vh - 372px),50vh);height:clamp(170px,calc(100svh - 372px),50svh);border-radius:0;box-shadow:none}
+  #invite .imark{margin-bottom:12px}
+  #invite .big{margin-top:16px}
+  #invite .ilab{margin:18px 0 8px}
+  #invite .demos{margin-top:4px}
+  #invite .ihero::after{content:"";position:absolute;inset:auto 0 0 0;height:40%;background:linear-gradient(to bottom,rgba(11,11,11,0),#0d0c0b);z-index:1;pointer-events:none}
+  #invite .ihstrip{position:absolute;left:16px;bottom:10px;z-index:3;height:40px;gap:6px}
+  #invite .ihc{width:40px;height:40px;border-radius:6px}
+  #invite .ihcap{bottom:auto;top:max(16px,env(safe-area-inset-top,0px));left:16px}
+  #invite .ibody{max-width:none;margin-top:14px}
+  #invite .imark{margin-bottom:12px}
+  #invite .big{width:100%;margin-top:18px}
+  #invite .ilab{margin:20px 0 8px}
+  #b-claude{right:10px;bottom:10px}
+  #app[data-mode="simple"] #hint{left:10px;bottom:12px;transform:none;white-space:normal;max-width:calc(100% - 128px);line-height:1.35}
+  .lhd{flex-wrap:nowrap;gap:6px}
+  .lttl{flex-direction:column;gap:0}
+  .lttl .num{font-size:10px}
+  #lib-before span,#lib-select svg,#lib-import span{display:none}
+  #lib-import{width:38px;padding:0;justify-content:center}
+  .ltile .lfr{border-radius:3px}
+  .ltile img{width:100%;height:100%;max-width:none;max-height:none;object-fit:cover;box-shadow:none;border-radius:3px}
+  .lbad{left:5px;bottom:4px}
+  .lchk{top:5px;left:5px}
+}
+@media (min-width:821px) and (min-height:501px), (min-width:821px) and (pointer:fine){
+  #app[data-mode="simple"] #simple{align-items:center}
+  #app[data-mode="simple"] #simple>*{width:min(760px,100%)}
+  #app[data-mode="simple"] #simple .stools{border-top:0}
+  #app[data-mode="simple"] #simple{border-top:1px solid #000}
+}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* folders sidebar */
+.lside{flex:none;font-size:12px;color:var(--t2)}
+.ls-h{display:flex;align-items:center;gap:8px;margin:0 0 8px}
+.ls-h b{flex:1;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--t3);font-weight:600}
+.ls-h .btn{height:28px;padding:0 10px;font-size:11.5px;gap:6px}
+.ls-h .btn svg{width:15px;height:15px}
+.ls-i{display:flex;align-items:center;gap:7px;width:100%;min-height:28px;padding:3px 8px;border-radius:7px;color:var(--t2);text-align:left}
+.ls-i span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ls-i i{font-style:normal;color:var(--t3);font-variant-numeric:tabular-nums;font-size:11px}
+.ls-i svg{width:15px;height:15px;flex:none}
+.ls-i:hover{background:var(--bg2);color:var(--t1)}
+.ls-i.on{background:var(--bg3);color:var(--t1)}
+.ls-i.root{font-weight:600;color:var(--t1)}
+.ls-root{margin-top:10px;padding-top:10px;border-top:1px solid var(--ln)}
+.ls-st{padding:2px 8px 4px;color:var(--t3);font-size:11px;line-height:1.4}
+.ls-note{margin:2px 8px 6px;color:#e8cf9a;font-size:11px;line-height:1.4}
+.ls-acts{display:flex;flex-wrap:wrap;gap:4px;padding:2px 8px 6px}
+.ls-acts .chip.on{background:var(--bg3);color:var(--t1)}
+.ls-raw{margin:0 8px 6px;font-size:11px;color:var(--t3)}
+.ls-raw summary{cursor:pointer}
+.ls-sup{margin:14px 8px 0;color:var(--t3);font-size:10.5px;line-height:1.4}
+.ltile.pend img{opacity:0}
+.ltile.pend .lfr{background:linear-gradient(100deg,var(--bg1) 30%,var(--bg2) 50%,var(--bg1) 70%);background-size:300% 100%;animation:pendsh 1.4s linear infinite}
+@keyframes pendsh{from{background-position:100% 0}to{background-position:0 0}}
+.ltile.miss img{opacity:.3;filter:grayscale(1)}
+.lgrid.many .ltile{animation:none;content-visibility:auto;contain-intrinsic-size:auto var(--sz)}
+@media (min-width:821px) and (min-height:501px), (min-width:821px) and (pointer:fine){
+  #lib.side-on{padding-left:228px}
+  #lib.side-on>.lhd{margin-left:-228px}
+  #lib.side-on .lside{position:absolute;left:0;top:var(--sidetop,54px);bottom:0;width:214px;overflow-y:auto;padding:12px 10px 120px 14px;border-right:1px solid var(--ln)}
+  #lib.side-on .lfoot{left:calc(50% + 114px)}
+}
+@media (max-width:820px), (pointer:coarse) and (max-height:500px){
+  .lside{max-height:32vh;overflow-y:auto;padding:8px var(--gutr) 8px var(--gut);border-bottom:1px solid var(--ln)}
+  .ls-root .ls-tree{display:none}
+}
+/* Claude's result: always one line, docked at the bottom edge; details in a sheet */
+#ask-head{display:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--t1)}
+#ask.res #ask-head{display:block}
+#ask.res #ask-tx,#ask.res .steps{display:none!important}
+#ask.res .st{border-top:0;min-height:38px;padding:3px 3px 3px 14px;align-items:center;cursor:pointer;gap:4px;touch-action:none}
+#ask.res .st .tx{max-height:none;overflow:hidden}
+#ask.res .st *{touch-action:none}
+#ask.res .st .btn{height:32px;padding:0 8px;font-size:12px;flex:none;border-color:transparent;color:var(--t2)}
+#ask.res #ask-btn{color:var(--t1)}
+#ask.res #ask-head{font-size:13px}
+#ask.res #ask-x{width:34px;height:34px;flex:none}
+#ask.res #ask-x svg{width:15px;height:15px}
+#ask.res #ask-pulse{display:none!important}
+.ask-sheet p{margin:0 0 10px;color:var(--t1)}
+.ask-sheet ul{margin:6px 0 10px;padding-left:18px}
+.ask-sheet li{margin:2px 0}
+.ask-sheet .meta{color:var(--t3);font-size:11.5px}
+#view:has(#cap:not([hidden])) #scope{visibility:hidden}
+#dhandle{display:none;flex:none;height:16px;width:100%;background:var(--bg1);border-top:1px solid #000;touch-action:none;cursor:ns-resize;position:relative;padding:0}
+#dhandle::after{content:"";position:absolute;left:50%;top:6px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--ln3)}
+#app[data-mode="simple"] #dhandle{display:none!important}
+
+/* a phone held sideways: the photo on the left at full height, the controls in a column on the right */
+@media (pointer:coarse) and (max-height:500px) and (orientation:landscape){
+  #top{height:40px}
+  #app #main{display:grid!important;grid-template-columns:minmax(0,1fr) min(352px,44vw);grid-template-rows:auto minmax(0,1fr);flex-direction:unset}
+  #app #stage{grid-column:1;grid-row:1/span 2;min-height:0;flex:none;padding-left:env(safe-area-inset-left,0px)}
+  #app #dhandle{display:none!important}
+  #app #mtabs{grid-column:2;grid-row:1;border-left:1px solid #000;border-top:0}
+  #app #drawer{grid-column:2;grid-row:2;flex:none!important;border-left:1px solid #000;overflow-y:auto!important}
+  #app[data-drawer="min"] #drawer{overflow-y:auto}
+  #app[data-mode="simple"] #simple{grid-column:2;grid-row:1/span 2;border-top:0;border-left:1px solid #000;min-height:0;justify-content:flex-end}
+  #app[data-mode="simple"] #simple .spanel{flex:1;height:auto;min-height:0}
+  #app[data-mode="simple"] #simple .stools{height:54px}
+  #scope{top:8px}
+  #invite{flex-direction:row;align-items:stretch;justify-content:flex-start;padding:0;gap:0;overflow:hidden}
+  #invite .ileft{margin:0;flex:0 0 47%;min-width:0;height:100%}
+  #invite .ihero{height:100%;width:100%}
+  #invite .ibody{flex:1;min-width:0;max-width:none;overflow-y:auto;justify-content:center;padding:14px max(20px,env(safe-area-inset-right,0px)) 14px 22px}
+  #invite .imark{margin-bottom:8px}
+  #invite h4{font-size:21px}
+  #invite p{font-size:13px}
+  #invite .big{margin-top:12px;height:44px;width:100%;font-size:15px}
+  #invite .ilab{margin:14px 0 6px}
+  #invite .itile canvas{aspect-ratio:3/2}
+}
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-heal" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" stroke-dasharray="2 1.6"/><path d="M8 5.6v4.8M5.600 8h4.800"/></symbol>
+<symbol id="i-proof" viewBox="0 0 16 16"><path d="M4 2.500h5.500L12 5v8.500H4z"/><path d="M9.500 2.500V5H12"/><path d="M6 8.500h4M6 10.800h2.500"/></symbol>
+<symbol id="i-open" viewBox="0 0 16 16"><path d="M2 12.5V4a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/><path d="M8 11V7.2M6.2 8.8 8 7l1.8 1.8"/></symbol>
+<symbol id="i-undo" viewBox="0 0 16 16"><path d="M5.5 3 2.5 6l3 3"/><path d="M2.5 6H10a3.5 3.5 0 0 1 0 7H6"/></symbol>
+<symbol id="i-redo" viewBox="0 0 16 16"><path d="m10.5 3 3 3-3 3"/><path d="M13.5 6H6a3.5 3.5 0 0 0 0 7h4"/></symbol>
+<symbol id="i-hand" viewBox="0 0 16 16"><path d="M5.5 8V3.6a1 1 0 0 1 2 0V7m0-.5V2.8a1 1 0 0 1 2 0V7m0-.4V3.8a1 1 0 0 1 2 0V10c0 2.2-1.6 4-4 4-1.7 0-2.6-.7-3.5-2L2.3 9.300a1 1 0 0 1 1.600-1.200L5.500 9.600"/></symbol>
+<symbol id="i-crop" viewBox="0 0 16 16"><path d="M4 1.500V12h10.500M1.500 4H12v10.500"/></symbol>
+<symbol id="i-drop" viewBox="0 0 16 16"><path d="m9.500 3.500 3 3M11 2a1.800 1.800 0 0 1 3 3l-2 2-3-3zM10 5.500 3.500 12 3 13l1-.5L10.500 6"/></symbol>
+<symbol id="i-brush" viewBox="0 0 16 16"><path d="M13.500 2.500c-2 1-5 4-6.500 6.500l1.500 1.500c2.500-1.500 5.500-4.500 6.500-6.500a1 1 0 0 0-1.500-1.500zM6.500 9.800c-1.500 0-2.500 1-2.700 2.200-.1.800-.6 1.300-1.300 1.500 1.700.6 4 .3 5-1 .5-.700.4-1.500 0-2"/></symbol>
+<symbol id="i-linear" viewBox="0 0 16 16"><rect x="2.500" y="2.500" width="11" height="11" rx="1"/><path d="M2.500 6h11M2.500 9.500h11" stroke-dasharray="1.500 1.800"/></symbol>
+<symbol id="i-radial" viewBox="0 0 16 16"><ellipse cx="8" cy="8" rx="5.500" ry="4.200"/><ellipse cx="8" cy="8" rx="2.300" ry="1.600" stroke-dasharray="1.300 1.500"/></symbol>
+<symbol id="i-split" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1"/><path d="M8 1.500v13"/><path d="M4.500 8h1M10.500 8h1" /></symbol>
+<symbol id="i-before" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1"/><path d="M2.500 12.500 13.500 3.500"/></symbol>
+<symbol id="i-clip" viewBox="0 0 16 16"><path d="M2 13h12M3 13V9.500l3-1.500 2.500-4.500L11 8l2 1v4"/><path d="M8.500 1.500v1"/></symbol>
+<symbol id="i-fit" viewBox="0 0 16 16"><path d="M2.500 6V3.500a1 1 0 0 1 1-1H6M10 2.500h2.500a1 1 0 0 1 1 1V6M13.500 10v2.500a1 1 0 0 1-1 1H10M6 13.500H3.500a1 1 0 0 1-1-1V10"/><rect x="5.500" y="5.800" width="5" height="4.400"/></symbol>
+<symbol id="i-one" viewBox="0 0 16 16"><path d="M3 6l1.500-1v6M7.800 6.800v.1M7.800 10v.1M11 6l1.500-1v6"/></symbol>
+<symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.500" y="5.500" width="8" height="8" rx="1"/><path d="M10.500 5.500V3.500a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></symbol>
+<symbol id="i-paste" viewBox="0 0 16 16"><path d="M5.500 3h-1a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1h-1"/><rect x="5.500" y="2" width="5" height="2.500" rx=".7"/><path d="M6 8h4M6 10.500h2.500"/></symbol>
+<symbol id="i-link" viewBox="0 0 16 16"><path d="M6.800 9.200a2.800 2.800 0 0 0 4 0l2-2a2.800 2.800 0 0 0-4-4l-.8.8"/><path d="M9.200 6.800a2.800 2.800 0 0 0-4 0l-2 2a2.800 2.800 0 0 0 4 4l.8-.8"/></symbol>
+<symbol id="i-export" viewBox="0 0 16 16"><path d="M8 10V2.500M5 5.300 8 2.300l3 3"/><path d="M2.500 9.500v3a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-3"/></symbol>
+<symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.300v3.700M8 5v.1"/></symbol>
+<symbol id="i-wand" viewBox="0 0 16 16"><path d="m2.500 13.500 7-7M11 2.500v2M10 3.500h2M13 6.500v1.600M12.200 7.300h1.600M6 2.800v1.400M5.300 3.500h1.400"/><path d="m8.500 5.500 2 2"/></symbol>
+<symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.500 8S4 3.500 8 3.500 14.500 8 14.500 8 12 12.500 8 12.500 1.500 8 1.500 8z"/><circle cx="8" cy="8" r="2"/></symbol>
+<symbol id="i-eyeoff" viewBox="0 0 16 16"><path d="M3.300 5.800C2.100 6.900 1.500 8 1.500 8S4 12.500 8 12.500c1 0 1.900-.3 2.700-.7M6.300 3.700C6.800 3.600 7.400 3.500 8 3.500c4 0 6.500 4.500 6.500 4.500s-.6 1-1.600 2.100M2.500 2.500l11 11"/></symbol>
+<symbol id="i-layers" viewBox="0 0 16 16"><path d="M4.500 11.500h-1a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v1"/><rect x="5.500" y="5" width="8" height="8.500" rx="1"/><path d="M5.500 12l2.600-2.600 2 2 1.300-1.300 2.100 2.100"/></symbol>
+<symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.500h10M6.500 4.500v-2h3v2M4.500 4.500l.5 9h6l.5-9M7 7v4M9 7v4"/></symbol>
+<symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+<symbol id="i-x" viewBox="0 0 16 16"><path d="m3.500 3.500 9 9M12.500 3.500l-9 9"/></symbol>
+<symbol id="i-back" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></symbol><symbol id="i-minus" viewBox="0 0 16 16"><path d="M3.500 8h9"/></symbol>
+<symbol id="i-chev" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
+<symbol id="i-fwd" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></symbol>
+<symbol id="i-set" viewBox="0 0 16 16"><rect x="1.500" y="4" width="4" height="8" rx=".8"/><rect x="6" y="3" width="4" height="10" rx=".8"/><rect x="10.500" y="4" width="4" height="8" rx=".8"/></symbol>
+<symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.500 4.500a1 1 0 0 1 1-1h3.500l1.500 1.500h6a1 1 0 0 1 1 1v6.500a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="i-cmd" viewBox="0 0 16 16"><path d="M5.500 5.500h5v5h-5zM5.500 5.500v-1a1.500 1.500 0 1 0-1.500 1.500h1.500M10.500 5.500v-1a1.500 1.500 0 1 1 1.500 1.500h-1.500M5.500 10.500v1a1.500 1.500 0 1 1-1.500-1.500h1.500M10.500 10.500v1a1.500 1.500 0 1 0 1.500-1.500h-1.500"/></symbol>
+<symbol id="i-compare" viewBox="0 0 16 16"><rect x="1.500" y="3" width="6" height="10" rx="1"/><rect x="8.500" y="3" width="6" height="10" rx="1"/></symbol>
+<symbol id="i-sky" viewBox="0 0 16 16"><path d="M4.500 11.500h7a2.500 2.500 0 0 0 .3-5 3.500 3.500 0 0 0-6.700-.8A3 3 0 0 0 4.500 11.500z"/></symbol>
+<symbol id="i-subject" viewBox="0 0 16 16"><circle cx="8" cy="5.500" r="2.500"/><path d="M3 13.500c.5-3 2.500-4 5-4s4.500 1 5 4"/><path d="M1.500 4V1.500H4M12 1.500h2.500V4" stroke-dasharray="none"/></symbol>
+<symbol id="i-lum" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.500"/><path d="M8 2.500v11M8 4.500h3.800M8 6.800h5.200M8 9.200h5.200M8 11.500h3.800"/></symbol>
+<symbol id="i-color" viewBox="0 0 16 16"><circle cx="8" cy="5.800" r="3.300"/><circle cx="5.500" cy="10" r="3.300"/><circle cx="10.500" cy="10" r="3.300"/></symbol>
+<symbol id="i-fliph" viewBox="0 0 16 16"><path d="M8 2v12" stroke-dasharray="1.500 1.500"/><path d="M6 4.500 2 11.500h4zM10 4.500l4 7h-4z"/></symbol>
+<symbol id="i-flipv" viewBox="0 0 16 16"><path d="M2 8h12" stroke-dasharray="1.500 1.500"/><path d="M4.500 6l7-4v4zM4.500 10l7 4v-4z"/></symbol>
+<symbol id="i-rotl" viewBox="0 0 16 16"><path d="M2.500 5.500h5a4 4 0 0 1 4 4v1"/><path d="M5 3 2.500 5.500 5 8"/><rect x="8.500" y="11" width="5.500" height="3.500" rx=".5"/></symbol>
+<symbol id="i-rotr" viewBox="0 0 16 16"><path d="M13.500 5.500h-5a4 4 0 0 0-4 4v1"/><path d="M11 3l2.500 2.500L11 8"/><rect x="2" y="11" width="5.500" height="3.500" rx=".5"/></symbol>
+<symbol id="i-snap" viewBox="0 0 16 16"><path d="M2 5.500a1 1 0 0 1 1-1h2l1-1.500h4l1 1.500h2a1 1 0 0 1 1 1v6.500a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/><circle cx="8" cy="8.500" r="2.300"/></symbol>
+<symbol id="i-reset" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.700-3.800"/><path d="M3 2.500v3h3"/></symbol>
+<symbol id="i-invert" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.500"/><path d="M8 2.500a5.500 5.500 0 0 1 0 11z" fill="currentColor"/></symbol>
+<symbol id="i-erase" viewBox="0 0 16 16"><path d="m6 13.500-3.500-3.500a1 1 0 0 1 0-1.400L9 2.100a1 1 0 0 1 1.400 0L14 5.600A1 1 0 0 1 14 7l-6.500 6.500zM5.500 5.500l5 5M6 13.500h8"/></symbol>
+<symbol id="i-send" viewBox="0 0 16 16"><path d="M8 13V3.500M4 7l4-4 4 4"/></symbol>
+<symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor"/></symbol>
+<symbol id="i-keys" viewBox="0 0 16 16"><rect x="1.500" y="4" width="13" height="8.500" rx="1"/><path d="M4 6.500v.1M6.500 6.500v.1M9 6.500v.1M11.500 6.500v.1M4.500 10h7"/></symbol>
+<symbol id="i-more" viewBox="0 0 16 16"><path d="M3.500 8v.1M8 8v.1M12.500 8v.1" stroke-width="2"/></symbol>
+<symbol id="i-check" viewBox="0 0 16 16"><path d="m3 8.500 3.200 3.200L13 4.800"/></symbol>
+<symbol id="i-overlay" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1"/><circle cx="8" cy="8" r="2.800" fill="currentColor" stroke="none" opacity=".8"/></symbol>
+
+<symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.400 3.400l1.100 1.100M11.500 11.500l1.100 1.100M3.400 12.600l1.100-1.100M11.500 4.500l1.100-1.100"/></symbol>
+<symbol id="i-drop2" viewBox="0 0 16 16"><path d="M8 1.800C5.600 5 4 7.300 4 9.600a4 4 0 0 0 8 0c0-2.300-1.600-4.600-4-7.800z"/><path d="M6.200 10.300a1.900 1.900 0 0 0 1.700 1.700"/></symbol>
+<symbol id="i-fx" viewBox="0 0 16 16"><path d="M8 1.800l1.300 3.600 3.700.2-2.900 2.300 1 3.600L8 9.400l-3.100 2.100 1-3.600L3 5.600l3.700-.2z"/><circle cx="13" cy="13" r=".6"/><circle cx="2.800" cy="12.600" r=".5"/></symbol>
+<symbol id="i-frame" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="1"/><rect x="4.300" y="4.300" width="7.400" height="5.900"/></symbol>
+<symbol id="i-looks" viewBox="0 0 16 16"><rect x="1.800" y="4" width="5.200" height="8" rx="1"/><rect x="5.400" y="3" width="5.200" height="10" rx="1"/><rect x="9" y="4" width="5.200" height="8" rx="1"/></symbol>
+<symbol id="i-grid" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx=".8"/><rect x="9" y="2" width="5" height="5" rx=".8"/><rect x="2" y="9" width="5" height="5" rx=".8"/><rect x="9" y="9" width="5" height="5" rx=".8"/></symbol>
+<symbol id="i-contrast" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.500"/><path d="M8 2.500a5.500 5.500 0 0 1 0 11z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-hi" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.500"/><path d="M4 5.300h8M3 7.200h10" /></symbol>
+<symbol id="i-lo" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.500"/><path d="M3 8.800h10M4 10.700h8"/></symbol>
+<symbol id="i-whites" viewBox="0 0 16 16"><path d="M8 2.500v2M8 11.500v2M2.500 8h2M11.500 8h2"/><circle cx="8" cy="8" r="2.200"/></symbol>
+<symbol id="i-blacks" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.500"/><circle cx="8" cy="8" r="2.400" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-temp" viewBox="0 0 16 16"><path d="M6.500 9.500V3a1.500 1.500 0 0 1 3 0v6.500a2.800 2.800 0 1 1-3 0z"/><path d="M8 7v4.300"/></symbol>
+<symbol id="i-tint" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.500"/><path d="M8 2.500v11" stroke-dasharray="1.400 1.400"/></symbol>
+<symbol id="i-sat" viewBox="0 0 16 16"><path d="M8 2 13.500 12.500h-11z"/><path d="M8 6.500l2.500 4.800h-5z" fill="currentColor" stroke="none" opacity=".7"/></symbol>
+<symbol id="i-vib" viewBox="0 0 16 16"><path d="M2 8c1.500-3 3-3 4 0s2.500 3 4 0 3-3 4 0"/></symbol>
+<symbol id="i-grain" viewBox="0 0 16 16"><circle cx="4" cy="4" r=".7"/><circle cx="8.500" cy="3.500" r=".6"/><circle cx="12" cy="5" r=".8"/><circle cx="5.500" cy="8" r=".8"/><circle cx="10" cy="8.500" r=".6"/><circle cx="3.500" cy="12" r=".6"/><circle cx="8" cy="12.500" r=".8"/><circle cx="12.500" cy="11.500" r=".7"/></symbol>
+<symbol id="i-dust" viewBox="0 0 16 16"><circle cx="5" cy="5" r="1.100"/><circle cx="11" cy="9.500" r=".7"/><path d="M3 12.500c2-1 4-.5 6-2.300"/><path d="M12 2.500v4.500" stroke-dasharray="1 1"/></symbol>
+<symbol id="i-leak" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1"/><path d="M14 4.500c-2.500.5-3.800 2.500-3.800 3.500s1.300 3 3.800 3.500" /></symbol>
+<symbol id="i-blur" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><circle cx="8" cy="8" r="4.500" stroke-dasharray="1.500 1.500"/><circle cx="8" cy="8" r="6.500" stroke-dasharray="1 2" opacity=".6"/></symbol>
+<symbol id="i-halo" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.300" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="5" opacity=".55"/></symbol>
+<symbol id="i-glow" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 2v1M8 13v1M2 8h1M13 8h1M3.800 3.800l.7.7M11.500 11.500l.7.7M3.800 12.200l.7-.7M11.500 4.500l.7-.7" opacity=".55"/></symbol>
+<symbol id="i-soft" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.500" stroke-dasharray="1 1.300"/><circle cx="8" cy="8" r="2.500"/></symbol>
+<symbol id="i-vig" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1"/><ellipse cx="8" cy="8" rx="4" ry="3"/></symbol>
+<symbol id="i-fringe" viewBox="0 0 16 16"><circle cx="7" cy="8" r="4"/><circle cx="9" cy="8" r="4" stroke-dasharray="1.500 1"/></symbol>
+<symbol id="i-paint" viewBox="0 0 16 16"><path d="M10 6 4 12a1.400 1.400 0 0 0 2 2l6-6"/><path d="M12.500 1.500v2M14.500 3.500h-2M10.500 2.300l.8.8M14 6l-.8-.8"/></symbol>
+<symbol id="i-target" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.200"/><path d="M8 1.500v3M8 11.500v3M1.500 8h3M11.500 8h3"/></symbol>
+<symbol id="i-text" viewBox="0 0 16 16"><path d="M3 4V2.800h10V4M8 2.800v10.400M6 13.200h4"/></symbol>
+<symbol id="i-sound" viewBox="0 0 16 16"><path d="M2.500 6.200h2.300L8 3.500v9L4.800 9.800H2.500z"/><path d="M10.500 5.800a3 3 0 0 1 0 4.400M12.300 4.200a5.300 5.300 0 0 1 0 7.600"/></symbol>
+<symbol id="i-mute" viewBox="0 0 16 16"><path d="M2.500 6.200h2.300L8 3.500v9L4.800 9.800H2.500z"/><path d="m10.500 6.300 3.300 3.400M13.800 6.300l-3.300 3.400"/></symbol>
+<symbol id="i-star" viewBox="0 0 16 16"><path d="M8 2.200l1.700 3.600 3.900.5-2.900 2.700.8 3.900L8 11l-3.500 1.900.8-3.900L2.400 6.300l3.900-.5z"/></symbol>
+<symbol id="i-flag" viewBox="0 0 16 16"><path d="M3.500 14V2.500M3.500 3h8l-1.800 2.800 1.800 2.700h-8"/></symbol>
+<symbol id="i-reject" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.500"/><path d="m4.200 4.200 7.600 7.600"/></symbol>
+<symbol id="i-album" viewBox="0 0 16 16"><rect x="2.500" y="4" width="11" height="9.500" rx="1"/><path d="M4.500 2.500h7"/></symbol>
+<symbol id="i-sync" viewBox="0 0 16 16"><path d="M13 6.500A5 5 0 0 0 3.600 5M3 9.500A5 5 0 0 0 12.400 11"/><path d="M3.300 2.500V5h2.500M12.700 13.500V11h-2.500"/></symbol>
+<symbol id="i-select" viewBox="0 0 16 16"><rect x="2.500" y="2.500" width="11" height="11" rx="2"/><path d="m5.200 8.200 2 2 3.800-4"/></symbol>
+<symbol id="i-sparkle" viewBox="0 0 16 16"><path d="M7 1.800c.4 2.900 1.400 3.900 4.300 4.300-2.900.4-3.900 1.400-4.300 4.300-.4-2.900-1.400-3.900-4.300-4.300 2.900-.4 3.900-1.400 4.300-4.300z"/><path d="M12.300 9.800c.2 1.400.7 1.900 2.100 2.100-1.400.2-1.900.7-2.100 2.100-.2-1.400-.7-1.900-2.100-2.100 1.400-.2 1.900-.7 2.100-2.100z"/></symbol>
+<symbol id="i-layout" viewBox="0 0 16 16"><rect x="3.500" y="1.500" width="9" height="13" rx="1"/><path d="M3.500 8h9M8 8v6.500"/></symbol>
+<symbol id="i-pano" viewBox="0 0 16 16"><rect x="1.500" y="4.500" width="13" height="7" rx="1"/><path d="M5.800 4.500v7M10.200 4.500v7" stroke-dasharray="1.200 1.200"/></symbol>
+<symbol id="i-dice" viewBox="0 0 16 16"><rect x="2.500" y="2.500" width="11" height="11" rx="2.200"/><circle cx="5.800" cy="5.800" r=".8" fill="currentColor"/><circle cx="10.200" cy="10.200" r=".8" fill="currentColor"/><circle cx="8" cy="8" r=".8" fill="currentColor"/></symbol>
+<symbol id="i-loupe" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.500"/><path d="m10.300 10.300 3.700 3.700"/></symbol>
+<symbol id="i-date" viewBox="0 0 16 16"><rect x="2" y="3.500" width="12" height="10" rx="1"/><path d="M2 6.500h12M5 2v3M11 2v3"/></symbol>
+</defs></svg>
+
+<div id="app" data-tool="view">
+  <header id="top">
+    <div class="brand"><i></i><span>Vignette</span></div>
+    <button class="ib" id="b-lib" data-tip="Library  G" aria-label="Library"><svg class="i"><use href="#i-grid"/></svg></button>
+    <button class="btn pri pro-only only-d" id="b-open"><svg class="i"><use href="#i-open"/></svg>Open photo</button>
+    <input type="file" id="file" accept="image/*,.cr2,.cr3,.crw,.nef,.nrw,.arw,.srf,.sr2,.dng,.raf,.orf,.rw2,.rwl,.pef,.srw,.x3f,.3fr,.fff,.iiq,.mos,.erf,.kdc,.dcr,.mrw,.mef,.gpr" multiple hidden>
+    <div class="tgs only-d pro-only" id="g-tools" role="toolbar" aria-label="Tools">
+      <div class="grp tg" role="group" aria-label="Edit"><span class="glab" aria-hidden="true">Edit</span>
+        <button class="ib" data-tool="view" data-tip="Move and zoom  V"><svg class="i"><use href="#i-hand"/></svg></button>
+        <button class="ib" data-tool="crop" data-tip="Crop and straighten  R"><svg class="i"><use href="#i-crop"/></svg></button>
+        <button class="ib" data-tool="wb" data-tip="White balance picker  W"><svg class="i"><use href="#i-drop"/></svg></button>
+        <button class="ib" data-tool="heal" data-gl="1" data-tip="Heal dust spots  Q"><svg class="i"><use href="#i-heal"/></svg></button>
+      </div>
+      <div class="grp tg" role="group" aria-label="Mask"><span class="glab" aria-hidden="true">Mask</span>
+        <button class="ib" data-tool="brush" data-tip="Brush mask  K"><svg class="i"><use href="#i-brush"/></svg></button>
+        <button class="ib" data-tool="linear" data-tip="Linear gradient  M"><svg class="i"><use href="#i-linear"/></svg></button>
+        <button class="ib" data-tool="radial" data-tip="Radial gradient  Shift M"><svg class="i"><use href="#i-radial"/></svg></button>
+      </div>
+      <div class="grp tg" role="group" aria-label="Touch"><span class="glab" aria-hidden="true">Touch</span>
+        <button class="ib" data-tool="target" data-gl="1" data-tip="Touch to adjust: drag on the photo  T"><svg class="i"><use href="#i-target"/></svg></button>
+        <button class="ib" data-tool="paint" data-gl="1" data-tip="Paint light and shadow  B"><svg class="i"><use href="#i-paint"/></svg></button>
+      </div>
+    </div>
+    <div class="tgs only-d pro-only" id="g-view">
+      <div class="grp tg" role="group" aria-label="Check"><span class="glab" aria-hidden="true">Check</span>
+        <button class="ib" id="b-split" data-tip="Before / after split  Y"><svg class="i"><use href="#i-split"/></svg></button>
+        <button class="ib" id="b-before" data-tip="Before / after  Space (hold \\ to peek)"><svg class="i"><use href="#i-before"/></svg></button>
+        <button class="ib" id="b-clip" data-tip="Clipping warnings  J"><svg class="i"><use href="#i-clip"/></svg></button>
+        <button class="ib" id="b-proof" data-gl="1" data-tip="Soft proof: matte paper  P"><svg class="i"><use href="#i-proof"/></svg></button>
+      </div>
+      <div class="grp tg" role="group" aria-label="View"><span class="glab" aria-hidden="true">View</span>
+        <button class="ib" id="b-cull" data-tip="Cull: one photo at a time, rate and flag  C"><svg class="i"><use href="#i-star"/></svg></button>
+        <button class="ib" id="b-fit" hidden data-tip="Fit  Ctrl 0"><svg class="i"><use href="#i-fit"/></svg></button>
+        <button class="ib" id="b-one" data-tip="Fit or 100%  Z"><svg class="i"><use href="#i-one"/></svg></button>
+        <span class="num" id="zoomv">Fit</span>
+      </div>
+    </div>
+    <span class="sp"></span>
+    <div class="seg2 only-d" id="mode-seg"><button data-m="simple">Simple</button><button data-m="pro">Pro</button></div>
+    <button class="btn ln pro-only" id="b-auto" data-tip="Auto tone from image statistics  A"><svg class="i"><use href="#i-wand"/></svg><span class="only-d">Auto</span></button>
+    <div class="grp r keep">
+      <button class="ib" id="b-undo" data-tip="Undo  Ctrl Z"><svg class="i"><use href="#i-undo"/></svg></button>
+      <button class="ib" id="b-redo" data-tip="Redo  Ctrl Shift Z"><svg class="i"><use href="#i-redo"/></svg></button>
+    </div>
+    <button class="ib only-m" id="b-before-m" aria-label="Hold to see the original"><svg class="i"><use href="#i-before"/></svg></button>
+    <button class="only-m" id="b-mode">Pro</button>
+    <button class="ib" id="b-more" aria-label="More" data-tip="More: copy and paste settings, share, theme, sound, shortcuts, About"><svg class="i"><use href="#i-more"/></svg></button>
+    <div class="grp r inmenu">
+      <button class="ib" id="b-copy" data-tip="Copy settings  Ctrl Shift C"><svg class="i"><use href="#i-copy"/></svg></button>
+      <button class="ib" id="b-paste" data-tip="Paste settings  Ctrl Shift V"><svg class="i"><use href="#i-paste"/></svg></button>
+    </div>
+    <div class="grp r inmenu">
+      <button class="ib" id="b-theme" data-tip="Light or dark"><svg class="i"><use href="#i-contrast"/></svg></button><button class="ib" id="b-sound" data-tip="Sound"><svg class="i"><use href="#i-sound"/></svg></button>
+      <button class="ib" id="b-share" data-tip="Share the recipe as a link"><svg class="i"><use href="#i-link"/></svg></button>
+      <button class="ib" id="b-keys" data-tip="Keyboard shortcuts  ?"><svg class="i"><use href="#i-keys"/></svg></button>
+      <button class="ib" id="b-about" data-tip="About"><svg class="i"><use href="#i-info"/></svg></button>
+    </div>
+    <button class="btn ln" id="b-export" aria-label="Export"><svg class="i"><use href="#i-export"/></svg><span class="only-d">Export</span></button>
+  </header>
+
+  <div id="main">
+    <aside id="left">
+      <div class="tabs" id="ltabs"></div>
+      <div class="scroll" id="lscroll"></div>
+    </aside>
+    <div id="stage">
+      <div id="view">
+        <canvas id="gl"></canvas><canvas id="ov"></canvas>
+        <div class="hud" id="lab-b" hidden>Before</div><div class="hud" id="lab-a" hidden>After</div>
+        <div id="toolbar2" hidden></div>
+        <div id="cap" hidden></div>
+        <div id="cta" hidden></div>
+        <div class="hud" id="hint" hidden></div>
+        <div id="ask" hidden>
+          <div class="in"><button class="ib" id="ask-point" aria-label="Point at something in the photo, then ask" data-tip="Point, then ask"><svg class="i"><use href="#i-target"/></svg></button><input id="ask-in" type="text" placeholder="Ask Claude to retouch this photo" autocomplete="off" enterkeyhint="send" maxlength="400">
+            <button class="ib" id="ask-go" aria-label="Send"><svg class="i"><use href="#i-send"/></svg></button></div>
+          <div class="sug" id="ask-sug" hidden></div>
+          <div class="priv" id="ask-priv" hidden></div>
+          <div class="st" id="ask-st" hidden><i class="pulse" id="ask-pulse"></i><div class="tx"><div id="ask-head"></div><div id="ask-tx"></div><div class="steps" id="ask-steps"></div></div><button class="btn ln" id="ask-btn" hidden></button><button class="btn ln" id="ask-more" type="button" hidden>Details</button><button class="ib" id="ask-x" type="button" aria-label="Dismiss" hidden><svg class="i"><use href="#i-x"/></svg></button></div>
+        </div>
+        <div id="busy" hidden><span id="busy-t">Rendering</span><i><b id="busy-b"></b></i></div>
+        <div id="drop" hidden>Drop to open</div>
+        <div id="lookname"><b></b><span></span></div>
+        <div id="readout" hidden></div>
+        <div id="badge"></div>
+        <button id="b-claude" type="button" aria-expanded="false" aria-controls="ask" hidden><svg class="i"><use href="#i-sparkle"/></svg><span>Claude</span><i class="gdot" hidden></i></button><button id="ghosttip" type="button" hidden></button><div id="crit" hidden></div>
+        <div id="invite" hidden></div>
+        <div id="cullhud" hidden></div>
+      </div>
+      <div id="strip"></div>
+    </div>
+    <aside id="right">
+      <div id="scope">
+        <canvas id="scope-c" width="600" height="224"></canvas>
+        <i class="clipdot l" id="clip-l" title="Shadow clipping"></i><i class="clipdot h" id="clip-h" title="Highlight clipping"></i>
+        <div class="meta"><div class="rd num" id="scope-rd"><i id="scope-sw"></i><span>R <b>--</b></span><span>G <b>--</b></span><span>B <b>--</b></span></div>
+          <span class="num" id="scope-hsl"></span><i id="scope-mk" hidden></i><div class="seg" id="scope-mode"><button data-m="hist" class="on">Histogram</button><button data-m="wave">Waveform</button></div></div>
+      </div>
+      <div class="tabs" id="rtabs"></div>
+      <div class="scroll" id="rscroll"></div>
+    </aside>
+    <nav id="mtabs"></nav>
+    <div id="drawer"></div>
+    <div id="simple"><div class="spanel" id="spanel"></div><nav class="stools" id="stools"></nav></div>
+  </div>
+  <div id="toast" role="status"></div>
+</div>
+<script>
+(() => { 'use strict';
+// ============================================================================
+// GPU engine: non-destructive develop pipeline on half-float render targets.
+// Convention: texture v=0 is the TOP image row in every offscreen pass, so
+// readPixels row 0 is the top row. Only the on-screen view pass flips.
+// ============================================================================
+const MAXM = 10;           // local masks per photo (components that add to, subtract from or intersect a mask count too)
+const MASK_RES = 768;      // raster mask layers are MASK_RES^2 over source uv
+const LUT_N = 1024;
+const FILM_W = 5.0;        // scene value that maps to display white
+const PIVOT = 0.21716;     // scene value of display 18% grey = invFilm(0.18)
+
+const GLSL_COMMON = `
+const vec3 LW=vec3(0.2126,0.7152,0.0722);
+float luma(vec3 c){return dot(c,LW);}
+#ifdef ENC8
+vec3 LD(vec3 c){return c*c;}
+vec3 ST(vec3 c){return sqrt(clamp(c,0.,1.));}
+#else
+vec3 LD(vec3 c){return c;}
+vec3 ST(vec3 c){return max(c,0.);}
+#endif
+vec4 rd(sampler2D t,vec2 uv){vec4 v=texture(t,uv);v.rgb=LD(v.rgb);return v;}
+vec3 toSRGB(vec3 c){c=clamp(c,0.,1.);return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-0.055,step(0.0031308,c));}
+vec3 toLin(vec3 c){c=max(c,0.);return mix(c/12.92,pow((c+0.055)/1.055,vec3(2.4)),step(0.04045,c));}
+vec3 tent(sampler2D t,vec2 uv,vec2 px){
+  vec3 s=rd(t,uv).rgb*4.;
+  s+=(rd(t,uv+vec2(px.x,0.)).rgb+rd(t,uv-vec2(px.x,0.)).rgb+rd(t,uv+vec2(0.,px.y)).rgb+rd(t,uv-vec2(0.,px.y)).rgb)*2.;
+  s+=rd(t,uv+px).rgb+rd(t,uv-px).rgb+rd(t,uv+vec2(px.x,-px.y)).rgb+rd(t,uv+vec2(-px.x,px.y)).rgb;
+  return s/16.;
+}
+float hash12(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
+`;
+const VS = `#version 300 es
+layout(location=0) in vec2 aPos; out vec2 vUv;
+void main(){vUv=aPos*.5+.5;gl_Position=vec4(aPos,0.,1.);}`;
+const VS_VIEW = `#version 300 es
+layout(location=0) in vec2 aPos; out vec2 vUv;
+void main(){vec2 q=aPos*.5+.5;vUv=vec2(q.x,1.-q.y);gl_Position=vec4(aPos,0.,1.);}`;
+
+const FS_GEOM = `
+uniform sampler2D uSrc; uniform mat3 uH; uniform float uCA; uniform vec4 uTile; uniform vec4 uLens; uniform float uOutAsp;
+uniform int uNS; uniform vec4 uSP[48],uSS[48]; uniform float uSA;
+vec2 suv(vec2 uv){vec3 p=uH*vec3(uv,1.);return p.xy/p.z;}
+// heal spots: inside a spot the pixels come from a nearby patch, tone-matched, with a soft edge
+vec3 src(vec2 s){ vec3 c=texture(uSrc,s).rgb;
+  for(int i=0;i<48;i++){ if(i>=uNS)break; vec4 a=uSP[i]; float d=length((s-a.xy)*vec2(uSA,1.))/a.z;
+    if(d<1.){ vec3 q=texture(uSrc,s+uSS[i].xy).rgb; c=uSS[i].z>.5 ? mix(c,q,smoothstep(1.,.78,d)) : mix(c,q*a.w,smoothstep(1.,.45,d)); } }   // clone copies as is, with a firm edge; heal matches tone
+  return c; }
+// lens: x = distortion (+ barrel correction / - pincushion), y = vignette correction, z = purple defringe, w = green defringe
+vec2 lensUv(vec2 t){ if(uLens.x==0.) return t; vec2 g=uTile.xy+t*uTile.zw; vec2 d=(g-.5)*vec2(uOutAsp,1.); float r2=dot(d,d)/(.25*(uOutAsp*uOutAsp+1.));
+  vec2 g2=.5+d*(1.-uLens.x*.18*r2)/(1.-uLens.x*.09)/vec2(uOutAsp,1.); return (g2-uTile.xy)/uTile.zw; }
+vec3 defringe(vec3 c,vec2 s){
+  if(uLens.z<=0.&&uLens.w<=0.) return c; vec2 px=vec2(1.5)/vec2(textureSize(uSrc,0));
+  vec3 a=texture(uSrc,s+vec2(px.x,0.)).rgb,b=texture(uSrc,s-vec2(px.x,0.)).rgb,e=texture(uSrc,s+vec2(0.,px.y)).rgb,f=texture(uSrc,s-vec2(0.,px.y)).rgb;
+  float edge=clamp((abs(luma(a)-luma(b))+abs(luma(e)-luma(f)))*4.,0.,1.); float y=luma(c);
+  float pu=clamp((c.b+c.r)*.5-c.g,0.,1.)*step(c.g,min(c.r,c.b)+.02)*smoothstep(.02,.12,(c.b-c.g));   // purple / magenta fringe
+  float gr=clamp(c.g-max(c.r,c.b),0.,1.)*smoothstep(.02,.1,c.g-c.r);                                 // green fringe
+  float k=edge*clamp(pu*6.*uLens.z+gr*6.*uLens.w,0.,1.);
+  return mix(c,vec3(y),k); }
+void main(){
+  vec2 t=lensUv(vUv); vec2 s=suv(t); vec3 c;
+  if(uCA!=0.){vec2 d=(uTile.xy+t*uTile.zw)-.5;vec2 off=d*dot(d,d)*uCA/uTile.zw;
+    c=vec3(src(suv(t+off)).r,src(s).g,src(suv(t-off)).b);
+  } else c=src(s);
+  c=defringe(c,s);
+  if(uLens.y!=0.){ vec2 d=(s-.5)*2.; float r2=dot(d,d)*.5; c*=1.+uLens.y*(r2*.9+r2*r2*.6); }
+  float inside=step(0.,s.x)*step(s.x,1.)*step(0.,s.y)*step(s.y,1.);
+  o=vec4(ST(c*inside),inside);
+}`;
+// edge-preserving denoise: joint bilateral on luma, wider chroma smoothing
+const FS_NR = `
+uniform sampler2D uT; uniform vec2 uPx; uniform vec2 uNR;
+void main(){
+  vec4 c0=rd(uT,vUv); vec3 c=c0.rgb; float y0=sqrt(luma(c)+1e-5);
+  float sig=0.012+uNR.x*0.10; float is2=1./(2.*sig*sig);
+  vec3 acc=vec3(0.); float wsum=0.; vec3 cacc=vec3(0.); float cw=0.;
+  for(int j=-3;j<=3;j++)for(int i=-3;i<=3;i++){
+    vec2 d=vec2(float(i),float(j));
+    vec3 s=rd(uT,vUv+d*uPx*1.25).rgb; float ys=sqrt(luma(s)+1e-5);
+    float dy=ys-y0; float sp=exp(-dot(d,d)*0.09);
+    float w=sp*exp(-dy*dy*is2);
+    acc+=s*w; wsum+=w;
+    float w2=sp*exp(-dy*dy*is2*0.12); cacc+=s*w2; cw+=w2;
+  }
+  vec3 dn=acc/wsum; vec3 cs=cacc/cw;
+  // luma from the tight bilateral, chroma from the loose one
+  float yd=luma(dn); float yc=luma(cs);
+  vec3 chroma=mix(c-luma(c), cs-yc, uNR.y);
+  vec3 r=mix(luma(c),yd,uNR.x)+chroma;
+  // keep a little fine structure so it does not go plastic
+  o=vec4(ST(max(r,0.)),c0.a);
+}`;
+// separable gaussian of luma, for sharpening at a true radius (sigma in output pixels)
+const FS_GAUSS = `
+uniform sampler2D uT; uniform vec2 uDir; uniform float uSig; uniform float uFirst;
+void main(){
+  float acc=0., ws=0.; int R=int(min(ceil(uSig*2.6),18.)); float k=-.5/(uSig*uSig);
+  for(int i=-18;i<=18;i++){ if(i<-R||i>R) continue; float fi=float(i); float w=exp(fi*fi*k); vec4 v=rd(uT,vUv+uDir*fi); acc+=(uFirst>.5?luma(v.rgb):v.r)*w; ws+=w; }
+  float y=acc/ws; o=vec4(ST(vec3(y)),1.);
+}`;
+const FS_DOWN = `
+uniform sampler2D uT; uniform vec2 uPx;
+void main(){
+  vec3 s=rd(uT,vUv).rgb*4.;
+  s+=rd(uT,vUv+uPx).rgb+rd(uT,vUv-uPx).rgb+rd(uT,vUv+vec2(uPx.x,-uPx.y)).rgb+rd(uT,vUv+vec2(-uPx.x,uPx.y)).rgb;
+  o=vec4(ST(s/8.),1.);
+}`;
+const FS_BRIGHT = `
+uniform sampler2D uT; uniform vec2 uPx;
+void main(){
+  vec3 s=rd(uT,vUv+uPx*.5).rgb+rd(uT,vUv-uPx*.5).rgb+rd(uT,vUv+vec2(uPx.x,-uPx.y)*.5).rgb+rd(uT,vUv+vec2(-uPx.x,uPx.y)*.5).rgb;
+  s*=.25; float l=max(s.r,max(s.g,s.b));
+  float k=smoothstep(0.55,1.0,l);
+  o=vec4(ST(s*k*k),1.);
+}`;
+const FS_UP = `
+uniform sampler2D uT; uniform sampler2D uAdd; uniform vec2 uPx; uniform float uMix;
+void main(){ vec3 a=tent(uT,vUv,uPx); vec3 b=rd(uAdd,vUv).rgb; o=vec4(ST(mix(b,a,uMix)),1.); }`;
+
+const FS_DEV = `
+uniform sampler2D uBase,uBf,uBm,uBc,uLut,uSharpB,uTrans; uniform sampler2DArray uMaskTex; uniform vec2 uSharpD; uniform float uHasT;
+uniform vec2 uPxF,uPxM,uPxC;
+uniform mat3 uH; uniform float uSrcAspect; uniform float uHi;
+uniform vec4 uLight; uniform vec3 uWB; uniform vec4 uDetail; uniform float uSharpMask; uniform vec3 uAir;
+uniform vec2 uSatVib; uniform vec3 uHsl[8];
+uniform vec3 uGrS,uGrM,uGrH; uniform vec2 uGrBB;
+uniform mat3 uLookM; uniform float uLookAmt; uniform vec4 uLookMono; uniform float uLookSat; uniform vec3 uLookTS,uLookTH,uLookTM;
+uniform int uNM; uniform int uSel; uniform vec4 uMA[${MAXM}],uMB[${MAXM}],uMC[${MAXM}],uM1[${MAXM}],uM2[${MAXM}],uM3[${MAXM}],uM4[${MAXM}];
+const float W2=${(FILM_W * FILM_W).toFixed(1)}; const float PIV=${PIVOT};
+vec3 film(vec3 s){return s*(1.+s/W2)/(1.+s);}
+vec3 invFilm(vec3 d){vec3 b=1.-d;return .5*W2*(-b+sqrt(b*b+4.*d/W2));}
+vec3 oklab(vec3 c){
+  float l=0.4122214708*c.r+0.5363325363*c.g+0.0514459929*c.b;
+  float m=0.2119034982*c.r+0.6806995451*c.g+0.1073969566*c.b;
+  float s=0.0883024619*c.r+0.2817188376*c.g+0.6299787005*c.b;
+  l=pow(max(l,0.),1./3.);m=pow(max(m,0.),1./3.);s=pow(max(s,0.),1./3.);
+  return vec3(0.2104542553*l+0.7936177850*m-0.0040720468*s,1.9779984951*l-2.4285922050*m+0.4505937099*s,0.0259040371*l+0.7827717662*m-0.8086757660*s);
+}
+vec3 unoklab(vec3 c){
+  float l=c.x+0.3963377774*c.y+0.2158037573*c.z;
+  float m=c.x-0.1055613458*c.y-0.0638541728*c.z;
+  float s=c.x-0.0894841775*c.y-1.2914855480*c.z;
+  l=l*l*l;m=m*m*m;s=s*s*s;
+  return vec3(4.0767416621*l-3.3077115913*m+0.2309699292*s,-1.2684380046*l+2.6097574011*m-0.3413193965*s,-0.0041960863*l-0.7034186147*m+1.7076147010*s);
+}
+vec3 wbGain(float t,float ti){vec3 g=vec3(exp2(.5*t),exp2(-.5*ti),exp2(-.7*t));return g/dot(g,LW);}
+vec2 suv(vec2 uv){vec3 p=uH*vec3(uv,1.);return p.xy/p.z;}
+float maskW(int i,vec2 s,vec3 lab,float lg){
+  vec4 a=uMA[i],b=uMB[i],c=uMC[i]; int ty=int(a.x+.5); float w=0.; vec2 asp=vec2(uSrcAspect,1.); vec2 p=s*asp;
+  if(ty==1){ w=texture(uMaskTex,vec3(s,a.y)).r; w*=step(0.,s.x)*step(s.x,1.)*step(0.,s.y)*step(s.y,1.); }
+  else if(ty==2){ vec2 p0=b.xy*asp,p1=b.zw*asp; vec2 d=p1-p0; float t=dot(p-p0,d)/max(dot(d,d),1e-7); w=1.-smoothstep(0.,1.,t); }
+  else if(ty==3){ vec2 q=p-b.xy*asp; float cs=cos(c.x),sn=sin(c.x); q=vec2(cs*q.x+sn*q.y,-sn*q.x+cs*q.y)/max(b.zw,vec2(1e-4)); w=1.-smoothstep(1.-clamp(c.y,0.01,1.),1.,length(q)); }
+  else if(ty==4){ w=smoothstep(b.x-b.z-1e-4,b.x,lg)*(1.-smoothstep(b.y,b.y+b.z+1e-4,lg)); }
+  else if(ty==5){ float d=length((lab-b.xyz)*vec3(.6,1.,1.)); w=1.-smoothstep(c.x*.55,c.x,d); }
+  if(a.z>.5) w=1.-w;
+  return w*a.w;
+}
+const float HC[8]=float[8](28.,58.,100.,142.,196.,256.,304.,340.);
+void main(){
+  vec4 base=rd(uBase,vUv); vec3 c=base.rgb;
+  if(base.a<.5){o=vec4(0.);return;}
+  vec3 bf=tent(uBf,vUv,uPxF),bm=tent(uBm,vUv,uPxM),bc=tent(uBc,vUv,uPxC);
+  vec2 s=suv(vUv);
+  // ---- local masks: every mask adds its own deltas to the per-pixel parameters
+  vec4 l1=uLight; vec4 l2=vec4(0.); vec4 l3=vec4(0.); vec4 l4=vec4(0.); float selW=0.;
+  if(uNM>0){
+    vec3 labm=oklab(bf); float lg=pow(max(luma(bf),0.),1./2.2);
+    // masks come in groups: a mask, then components that add to it (1), subtract from it (2) or intersect it (3);
+    // the group's combined weight carries the first mask's adjustments
+    float gw=0.; int head=-1; bool hasSel=false;
+    for(int i=0;i<${MAXM};i++){ if(i>=uNM)break; float w=maskW(i,s,labm,lg); int op=int(uMC[i].w+.5);
+      if(op==0||head<0){ if(head>=0){ l1+=gw*uM1[head]; l2+=gw*uM2[head]; l3+=gw*uM3[head]; l4+=gw*uM4[head]; if(hasSel)selW=gw; } head=i; gw=w; hasSel=false; }
+      else if(op==1) gw=max(gw,w); else if(op==2) gw*=1.-w; else gw*=w;
+      if(i==uSel)hasSel=true; }
+    if(head>=0){ l1+=gw*uM1[head]; l2+=gw*uM2[head]; l3+=gw*uM3[head]; l4+=gw*uM4[head]; if(hasSel)selW=gw; }
+  }
+  if(l4.w>0.){ float ed=abs(log2(luma(c)+.0025)-log2(luma(bf)+.0025)); c=mix(c,bf,clamp(l4.w,0.,1.)*.8*(1.-smoothstep(.04,.22,ed))); }   // local noise reduction
+  float lb=clamp(l3.z,0.,1.);                         // lens blur painted in by a mask: fall back through the blur pyramid
+  if(lb>0.){ vec3 bl=lb<.5?mix(bf,bm,lb*2.):mix(bm,bc,(lb-.5)*.7); c=mix(c,bl,smoothstep(0.,.12,lb)); }
+  float clarity=uDetail.y+l2.w, dehaze=uDetail.z+l3.x, sharp=max(uDetail.w+l3.y,-1.), tex=uDetail.x+l3.w;
+  // ---- detail, in log luminance, split into three bands
+  const float E=0.0025;
+  float Y=luma(c), lY=log2(Y+E), lf=log2(luma(bf)+E), lm=log2(luma(bm)+E), lc=log2(luma(bc)+E);
