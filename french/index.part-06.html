@@ -15,11 +15,18 @@ function pickVoice() { if (!canSpeak) return; const vs = speechSynthesis.getVoic
 if (canSpeak) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 function speak(text) {
   if (!canSpeak) { toast("Your browser can't play speech here. Try the page in Safari or Chrome."); return; }
+  pickVoice();
   try {
-    speechSynthesis.cancel();
+    const synth = speechSynthesis;
+    if (synth.speaking || synth.pending) synth.cancel();
+    synth.resume();
     const u = new SpeechSynthesisUtterance(text.replace(/…/g, "").replace(/\(.*?\)/g, ""));
     u.lang = "fr-FR"; if (frVoice) u.voice = frVoice; u.rate = 0.85;
-    speechSynthesis.speak(u);
+    let started = false;
+    u.onstart = () => { started = true; };
+    u.onerror = ev => { if (ev.error !== "interrupted" && ev.error !== "canceled") toast("Couldn't play the audio (" + ev.error + "). Check that Silent mode is off and the volume is up."); };
+    synth.speak(u);
+    setTimeout(() => { if (!started && !synth.speaking) toast("No sound? Turn off Silent mode (the switch or Action button on the side of the iPhone) and turn the volume up."); }, 1800);
   } catch (e) { toast("Speech isn't available in this view."); }
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-say]"); if (b) speak(b.getAttribute("data-say")); });

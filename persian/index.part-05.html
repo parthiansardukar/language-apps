@@ -17,11 +17,16 @@ function speak(text) {
   if (!canSpeak) { toast("Speech isn't available in this browser. Use the transliteration."); return; }
   pickVoice();
   try {
-    speechSynthesis.cancel();
+    const synth = speechSynthesis;
+    if (synth.speaking || synth.pending) synth.cancel();
+    synth.resume();
     const u = new SpeechSynthesisUtterance(text.replace(/\.\.\./g, ""));
     u.lang = "fa-IR"; if (faVoice) u.voice = faVoice; u.rate = 0.85;
-    speechSynthesis.speak(u);
-    if (!faVoice) toast("No Persian voice found on this device, so it may not play. Most Android phones and Windows PCs have one. iPhones usually don't.");
+    let started = false;
+    u.onstart = () => { started = true; };
+    u.onerror = ev => { if (ev.error !== "interrupted" && ev.error !== "canceled") toast("Couldn't play the audio (" + ev.error + "). Check that Silent mode is off and the volume is up."); };
+    synth.speak(u);
+    setTimeout(() => { if (!started && !synth.speaking) toast(faVoice ? "No sound? Turn off Silent mode and turn the volume up." : "No Persian voice on this device, so audio can't play. iPhones usually don't include one. Use the transliteration."); }, 1800);
   } catch (e) { toast("Speech isn't available in this view."); }
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-say]"); if (b) speak(b.getAttribute("data-say")); });

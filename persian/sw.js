@@ -1,5 +1,5 @@
 // Offline cache for this app. Bump VERSION to push an update to installed copies.
-const VERSION = "2026-12-23-1";
+const VERSION = "2026-12-24-1";
 const PREFIX = "lang30-persian-";
 const CACHE = PREFIX + VERSION;
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icons/apple-touch-icon.png", "./icons/icon-192.png", "./icons/icon-512.png"];
