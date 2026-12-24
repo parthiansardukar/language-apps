@@ -1,0 +1,501 @@
+// ============================================================================
+function runAuto() {
+  if (!S.cur || !S.cur.stats) return; endIntro();
+  const t = autoParams(S.cur.stats);
+  const I = S.cur, sc = sceneGuess(I.stats);
+  tweenTo(t, 650).then(() => {
+    // backlit: global sliders cannot lift a face against a window without blowing the window, so Auto adds a subject lift
+    if (GL && sc.backlit && S.cur === I && !P.masks.some(m => m.type === 'subject') && P.masks.length < MAXM) { const r = subjectMask(I); if (r.cover > 0.06 && r.cover < 0.6) { const m = newMask('subject', { raster: r.raster }); Object.assign(m.adj, subjectLift(r, sc)); m.name = 'Subject (Auto)'; P.masks.push(m); syncAll(); invalidate(0); } }
+    commit('Auto tone'); });
+  toast(sc.backlit ? 'Auto: tones from the histogram, and the subject lifted against the bright background' : 'Auto: set from this photo’s histogram and colour statistics', 2400);
+}
+
+// ---- dialogs --------------------------------------------------------------------------------
+let dlgEl = null, dlgReturn = null;
+function openDialog(title, body, foot) {
+  closeDialog(); dlgReturn = document.activeElement;
+  const d = el('div', 'dlg'), box = el('div', 'box'), h = el('h2', null, title), bd = el('div', 'bd');
+  box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', title);
+  const x = ibtn('x', 'Close', closeDialog); h.appendChild(x); bd.appendChild(body); box.append(h, bd); if (foot) box.appendChild(foot);
+  d.appendChild(box); d.addEventListener('pointerdown', e => { if (e.target === d) closeDialog(); });
+  appEl.appendChild(d); dlgEl = d; x.focus(); return d;
+}
+function closeDialog() { if (dlgEl) { if (dlgEl.classList.contains('ask-d') && askShown()) { clearTimeout(askUI.t); askUI.t = setTimeout(askDismiss, 6000); } dlgEl.remove(); dlgEl = null; if (expUrl) { URL.revokeObjectURL(expUrl); expUrl = null; } if (dlgReturn && dlgReturn.focus) dlgReturn.focus(); } }
+function openAbout() {
+  const b = el('div');
+  const p = (t) => { const e = el('p'); e.textContent = t; b.appendChild(e); return e; };
+  const hb = (t, rest) => { const e = el('p'), s = el('b', null, t); e.append(s, document.createTextNode(' ' + rest)); b.appendChild(e); };
+  hb('What is real.', GL ? 'Every slider drives a GPU pipeline that runs in this page: ' + (E.float ? '16-bit half-float' : '8-bit (this GPU cannot render to float)') + ' linear-light buffers, a filmic shoulder, OKLab colour work, a three-band detail pyramid, dark-channel dehaze, bilateral noise reduction, bloom and halation, and up to ' + MAXM + ' local masks that can be added, subtracted or intersected. Sky and Subject masks are computed from the picture in JavaScript. EXIF is read from the JPEG bytes here, and its orientation is honoured. Edits are a recipe; the pixels of your photo are never changed.' : 'This browser has no WebGL2, so the page is running a reduced canvas pipeline: tone, white balance, curves, looks, saturation, vignette, grain and crop. Masks, the colour mixer, detail and optics need WebGL2.');
+  hb('What is simplified.', 'Photos open as 8-bit sRGB and are worked on at up to ' + SRC_MAX + ' px on the long edge; camera RAW files (Canon, Nikon, Sony, Fujifilm, Panasonic, OM System and Olympus, Pentax, Leica, Hasselblad, Phase One, Samsung, Sigma and DNG) are developed with the camera\'s white balance by FlashRaw, an open-source RAW decoder (MIT licence) that loads only when you open one. Where the GPU renders in float, a RAW is developed in half-float: the camera-style base curve is fitted to the decoder\'s own look for each file and keeps rising past display white, so Highlights, Whites and Exposure can bring back what the camera rendering blew out, and shadows lifted far keep their smooth gradations. A file whose look the fit cannot match closely, and every RAW on a GPU without float, is edited as an 8-bit rendering. There is no colour management beyond sRGB. Looks are original recipes with invented names, not copies of any product. Subject selection is a saliency estimate, not a trained segmenter. The three sample photographs are ordinary 8-bit JPEGs embedded in this page; procedural shader scenes stand in only when they cannot be decoded. Heal blends a source patch into up to ' + MAX_SPOTS + ' spots, and Clone copies one exactly; neither synthesises texture. Exports of your own photos are rendered in tiles at the original size. Lens blur uses the Subject mask as its only depth. Soft proof imitates a matte paper; it is not a measured printer profile. Auto level looks for one long horizontal edge. The edit replay is a WebM recorded from a canvas in this page.');
+  hb('Privacy.', 'A photo you open stays in this page. Nothing is uploaded. If Claude is available and you ask it to retouch, one small rendition (768 px) of the current edit goes to Claude with your request, and the page says so at that moment. Share links carry the recipe only.');
+  hb('Storage.', 'Photos you open are kept in this browser\u2019s own storage (IndexedDB) for the Library: the original file, a small thumbnail and the edit recipe, so they are there next time. They never leave this device. Delete a photo in the Library to remove its copy; clearing this site\u2019s data in the browser removes them all. Presets, snapshots and edits to the built-in photo are kept here too.' + (!LIB.db || LIB.full ? ' Right now this browser is not letting the page store photos, so the Library lasts only until the page closes.' : ''));
+  p('One file, written by Claude.').style.color = 'var(--t1)';
+  openDialog('About ' + APP_NAME, b);
+}
+
+// ---- share link ----------------------------------------------------------------------------------
+function recipeCode() { const I = S.cur; const idx = I.kind === 'demo' ? DEMO_ORDER.indexOf(I.key) : I.kind === 'sample' ? 5 + SAMPLE_ORDER.indexOf(I.key) : 'u'; return 'r' + idx + '-' + encodeRecipe(P); }
+function applyCode(code, quiet) {
+  const m = /^#?r([0-9u])-([0-9A-Za-z]+)$/.exec(String(code).trim()); if (!m) return false;
+  const d = decodeRecipe(m[2]); if (!d || typeof d !== 'object') return false;
+  let img = S.cur; if (m[1] !== 'u') { img = S.imgs.find(i => i.key === (+m[1] >= 5 ? SAMPLE_ORDER[+m[1] - 5] : DEMO_ORDER[+m[1]])) || S.cur; }
+  if (!img) return false;
+  if (img !== S.cur) selectImage(img);
+  cancelTweens(); setP(sanitizeRecipe(d)); commit('Recipe from link');
+  if (!quiet) toast('Recipe applied');
+  return true;
+}
+function openShare() {
+  const code = recipeCode(); try { history.replaceState(null, '', '#' + code); } catch (e) { try { location.hash = code; } catch (e2) {} }
+  const b = el('div'), p1 = el('p'); p1.textContent = 'The edit recipe is now in this page’s address. Copy the page link (your browser’s address bar, or Share) and it reopens with this edit applied.'; b.appendChild(p1);
+  const f = el('div', 'field'), inp = el('input'); inp.type = 'text'; inp.readOnly = true; inp.id = 'share-code'; inp.value = '#' + code; inp.setAttribute('aria-label', 'Recipe code');
+  const cp = el('button', 'btn pri', 'Copy code'); cp.type = 'button';
+  cp.onclick = () => { const done = () => { cp.textContent = 'Copied'; setTimeout(() => { cp.textContent = 'Copy code'; }, 1400); }; try { navigator.clipboard.writeText(inp.value).then(done, () => { inp.select(); }); } catch (e) { inp.select(); } };
+  f.append(inp, cp); b.appendChild(f);
+  const hasBrush = P.masks.some(m => m.type === 'brush');
+  const n = el('p', 'note'); n.textContent = code.length + ' characters. It holds the sliders, curves, look, crop and computed masks' + (hasBrush ? '; painted brush masks are too large for a link and are left out' : '') + '. The photo itself is never in the link' + (S.cur.kind === 'user' ? ', so on another device the recipe opens on a built-in photo and can be pasted onto any picture.' : '.'); b.appendChild(n);
+  const f2 = el('div', 'field'), in2 = el('input'); in2.type = 'text'; in2.id = 'share-in'; in2.placeholder = 'Paste a recipe code to apply it here';
+  const ap = el('button', 'btn ln', 'Apply'); ap.type = 'button'; ap.onclick = () => { if (applyCode(in2.value)) closeDialog(); else toast('That is not a ' + APP_NAME + ' recipe code'); };
+  in2.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') ap.onclick(); });
+  f2.append(in2, ap); b.appendChild(f2);
+  openDialog('Share this edit', b);
+}
+
+// ---- export ----------------------------------------------------------------------------------------
+let expUrl = null;
+const canvasBlob = (cv, type, q) => new Promise(res => cv.toBlob(res, type, q));
+function renderCanvas(p, w, h, s, sharp) { // one recipe, rendered through the pipeline to a 2-D canvas
+  const img = S.cur;
+  if (!GL) return cpuRender(img, p, w, h, false).after;
+  const pipe = E.pipe(); syncMasks(img, p);
+  renderWith(pipe, img, p, w, h, 0, { scale: s, sel: -1, outSharp: [0, 0.4, 0.8, 1.3][sharp || 0], seed: 0 });
+  const px = E.readFinal(pipe); E.freePipe(pipe); lastPipeKey = ''; lutKey = '';
+  for (let i = 3; i < px.length; i += 4) px[i] = 255;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0);
+  return cv;
+}
+function rawOf(p) { const r = newP(); r.geo = JSON.parse(JSON.stringify(p.geo)); r.spots = JSON.parse(JSON.stringify(p.spots || [])); return r; }
+function cornerMark(x, W, H) { const fs = Math.max(11, Math.round(Math.min(W, H) * 0.022)); x.save(); x.font = '500 ' + fs + 'px Inter, system-ui, sans-serif'; x.textAlign = 'right'; x.textBaseline = 'alphabetic'; x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = fs * 0.5; x.fillStyle = 'rgba(255,255,255,.86)'; x.fillText('edited in ' + APP_NAME, W - fs * 0.9, H - fs * 0.8); x.restore(); }
+function composePair(after, before, layout, mark) {
+  const w = after.width, h = after.height, cv = document.createElement('canvas'), fs = Math.max(10, Math.round(Math.min(w, h) * 0.02));
+  const tag = (x, t, px, py) => { x.save(); x.font = '600 ' + fs + 'px Inter, system-ui, sans-serif'; x.textBaseline = 'top'; const tw = x.measureText(t).width; x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(px, py, tw + fs * 1.2, fs * 1.9); x.fillStyle = '#fff'; x.fillText(t, px + fs * 0.6, py + fs * 0.45); x.restore(); };
+  let x;
+  if (layout === 'pair') { const tall = h > w * 1.05 || true, gap = Math.max(2, Math.round(w * 0.012)); cv.width = w * 2 + gap; cv.height = h; x = cv.getContext('2d'); x.fillStyle = '#0c0c0c'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(before, 0, 0); x.drawImage(after, w + gap, 0); tag(x, 'BEFORE', fs, fs); tag(x, 'AFTER', w + gap + fs, fs); }
+  else { cv.width = w; cv.height = h; x = cv.getContext('2d'); x.drawImage(after, 0, 0); x.drawImage(before, 0, 0, w >> 1, h, 0, 0, w >> 1, h); x.fillStyle = '#fff'; x.fillRect((w >> 1) - 1, 0, Math.max(2, Math.round(w / 600)), h); tag(x, 'BEFORE', fs, fs); tag(x, 'AFTER', (w >> 1) + fs, fs); }
+  if (mark) cornerMark(x, cv.width, cv.height);
+  return cv;
+}
+const fileBase = () => S.cur.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'photo';
+const fmtBytes = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+// ---- Claude as retoucher -----------------------------------------------------------------------------
+const __last = { export: null, ask: null };
+const ASK_SUG = ['Faded 70s postcard', 'Moody blue hour', 'Clean and bright', 'Surprise me'];
+const ASK_SUG_FOR = { portrait: ['Soft, warm skin', 'Quiet, soft portrait', 'Let the red blouse sing', 'Surprise me'], skyline: ['Make the yellow cab pop', 'Golden afternoon light', 'Moody city film', 'Surprise me'],
+  waterfall: ['Richer greens, hold the water', 'Moody rainforest', 'Bright and airy', 'Surprise me'],
+  beach: ['Warm late-afternoon light', 'Deeper turquoise sea', 'Faded summer postcard', 'Surprise me'],
+  camera: ['Moody black and white', 'Warm skin, cool shadows', 'Grainy flash film', 'Surprise me'] };
+let askCtl = null, askBusy = false, askRepairs = 0, askCool = 0, askNoImg = false, askNoTools = false, askLastText = '';
+// the Claude panel: one button on the photo opens and closes it; closed by default, remembered per viewer
+S.claudeOpen = store.get('claudeOpen', false) === true;
+function syncAskPanel() {
+  const a = $('#ask'), b = $('#b-claude'); if (!a) return;
+  // on a phone a finished reply stands alone (the field comes back when it is dismissed), so together they never sit on the photo
+  const open = !!S.sample && S.claudeOpen && !S.cull && !(isPhone() && askShown()), mini = !open && !!S.sample && !$('#ask-st').hidden;
+  a.hidden = !(open || mini); a.classList.toggle('mini', mini);
+  if (b) { b.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  placeFix();
+}
+function toggleClaude(force) {
+  if (force == null && isPhone() && askShown() && S.claudeOpen) { askDismiss(); setTimeout(() => $('#ask-in').focus(), 30); return; }   // the reply is in the way of the field: put it away first
+  if (!S.sample) { developShow(); return; }   // without Claude the one button is the rule-based Fix it, and says so
+  const was = S.claudeOpen; S.claudeOpen = force == null ? !S.claudeOpen : !!force; store.set('claudeOpen', S.claudeOpen);
+  ghostClear(); syncAskPanel();
+  const a = $('#ask');
+  if (S.claudeOpen && !was) { if (!reduceMotion) { a.classList.remove('opening'); void a.offsetWidth; a.classList.add('opening'); setTimeout(() => a.classList.remove('opening'), 260); } if (!coarse) setTimeout(() => $('#ask-in').focus(), 30); }
+  if (!S.claudeOpen && document.activeElement === $('#ask-in')) $('#ask-in').blur();
+}
+function showAsk(on) {
+  const a = $('#ask'); syncClaudeUI(); if (!on) { a.hidden = true; placeFix(); return; } a.classList.add('has-hint'); hint(null);
+  const sg = $('#ask-sug'); sg.textContent = ''; sg.hidden = false; ctaChips(sg); syncCta(); (ASK_SUG_FOR[S.cur && S.cur.key] || ASK_SUG).forEach(t => { const c = el('button', 'chip', t); c.type = 'button'; c.onpointerdown = e => e.preventDefault(); c.onclick = () => { $('#ask-in').value = t; askClaude(t); }; sg.appendChild(c); });
+  syncAskPanel(); requestAnimationFrame(placeFix);
+}
+function askUI(o) { // o: {busy, text, steps, btn:[label, fn], priv}
+  const a = $('#ask'), st = $('#ask-st'), simple = appEl.dataset.mode === 'simple'; st.hidden = !(o.busy || o.text); $('#ask-pulse').style.display = o.busy ? '' : 'none';
+  // the work happens on the photo: the caption at the top says what is going on; the panel is a one-line pill in both modes,
+  // and a finished reply is one line docked at the bottom edge (Undo, Details, close) that hides itself after 6 s
+  a.classList.add('pill'); a.classList.toggle('working', !!o.busy); st.classList.remove('open'); clearTimeout(askUI.t);
+  const res = !o.busy && !!o.text; a.classList.toggle('res', res);
+  $('#ask-tx').textContent = o.busy ? (simple ? 'Claude is working' + (o.steps ? '' : '…') : lastLine(o.text) || 'Working…') : o.text || ''; if (o.steps != null) $('#ask-steps').textContent = o.steps;
+  if (res) { askUI.full = { text: o.text, steps: o.steps != null ? o.steps : $('#ask-steps').textContent }; $('#ask-head').textContent = headline(o.text); }
+  $('#ask-more').hidden = !res || (headline(o.text) === String(o.text).trim() && !(askUI.full && askUI.full.steps)); $('#ask-x').hidden = !res;
+  const btn = $('#ask-btn'); if (o.btn) { btn.hidden = false; btn.textContent = res && o.btn[0] === 'Undo all' ? 'Undo' : o.btn[0]; btn.onclick = e => { e.stopPropagation(); o.btn[1](); }; } else btn.hidden = true;
+  const pv = $('#ask-priv'); if (o.priv != null) { pv.textContent = o.priv; pv.hidden = !o.priv || simple; }
+  const go = $('#ask-go'); go.textContent = ''; go.appendChild(icon(o.busy ? 'stop' : 'send')); go.setAttribute('aria-label', o.busy ? 'Stop' : 'Send');
+  if (res) askUI.t = setTimeout(() => { if (!document.querySelector('.dlg.ask-d')) askDismiss(); }, 6000);
+  syncAskPanel();
+}
+// the first sentence, short enough for one line
+function headline(t) { t = String(t || '').replace(/\s+/g, ' ').trim(); const m = /^(.{12,}?[.!?])(\s|$)/.exec(t); let h = m ? m[1] : t; if (h.length > 72) h = h.slice(0, 70).replace(/\s+\S*$/, '') + '…'; return h; }
+function lastLine(t) { t = String(t || '').replace(/\s+/g, ' ').trim(); const p = t.split(/(?<=[.!?])\s+/); return p[p.length - 1].slice(-90); }
+const askShown = () => { const a = $('#ask'); return !!a && a.classList.contains('res') && !$('#ask-st').hidden; };
+function askDismiss() {
+  const a = $('#ask'); clearTimeout(askUI.t); $('#ask-st').hidden = true; a.classList.remove('res'); __last.askDismissed = Date.now(); syncAskPanel();
+}
+function askDetails() {
+  const f = askUI.full; if (!f) return; clearTimeout(askUI.t);
+  const b = el('div', 'ask-sheet'); String(f.text || '').split(/\n+/).filter(Boolean).forEach(p => b.appendChild(el('p', null, p)));
+  const parts = String(f.steps || '').split(/\s{2}·\s{2}/), tail = /\s{3}\(([^)]*)\)$/.exec(parts[parts.length - 1] || '');
+  if (tail) parts[parts.length - 1] = parts[parts.length - 1].slice(0, tail.index);
+  const ch = parts.map(x => x.trim()).filter(Boolean); if (ch.length) { b.appendChild(el('b', null, 'Changes')); const ul = el('ul'); ch.forEach(c => ul.appendChild(el('li', null, c))); b.appendChild(ul); }
+  if (tail) b.appendChild(el('p', 'meta', tail[1]));
+  openDialog('Claude', b); dlgEl.classList.add('ask-d');
+}
+// Fix it and Ideas always sit above the ask bar, whatever its height, so the bar never swallows their taps
+function placeFix() {
+  const a = $('#ask'), f = $('#b-claude'); if (!a || !f) return;
+  const h = a.hidden ? 0 : a.offsetHeight + (isPhone() ? 8 : 14);
+  const base = isPhone() ? 10 : 12, b = h ? h + 8 : base; f.style.bottom = b + 'px';
+  const g = $('#ghosttip'); if (g) g.style.bottom = (b + 52) + 'px';
+  const c = $('#crit'); if (c) c.style.bottom = (b + 56) + 'px';
+}
+async function renditionBlob(long) {
+  if (!GL) { const r = cpuRender(S.cur, P, ...fitWH(long), false); return canvasBlob(r.after, 'image/jpeg', 0.86); }
+  const img = S.cur, [ow, oh] = outSize(img, P.geo), s = Math.min(1, long / Math.max(ow, oh)), w = Math.round(ow * s), h = Math.round(oh * s);
+  const pipe = E.pipe(); syncMasks(img, P); renderWith(pipe, img, P, w, h, 0, { scale: s, sel: -1 });
+  const px = E.readFinal(pipe); E.freePipe(pipe); for (let i = 3; i < px.length; i += 4) px[i] = 255;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0);
+  return canvasBlob(cv, 'image/jpeg', 0.86);
+}
+const fitWH = long => { const [ow, oh] = outSize(S.cur, P.geo), s = Math.min(1, long / Math.max(ow, oh)); return [Math.round(ow * s), Math.round(oh * s)]; };
+function renderedStats() { // tonal facts about the current result, for Claude to check its own work
+  const d = scopeFresh(); if (!d) return null; const { px } = d, h = new Uint32Array(256); let n = 0, r = 0, g = 0, b = 0, ch = 0, cl = 0;
+  for (let i = 0; i < px.length; i += 4) { const y = (px[i] * 54 + px[i + 1] * 183 + px[i + 2] * 19) >> 8; h[y]++; n++; r += px[i]; g += px[i + 1]; b += px[i + 2]; if (px[i] >= 254 || px[i + 1] >= 254 || px[i + 2] >= 254) ch++; if (px[i] <= 1 && px[i + 1] <= 1 && px[i + 2] <= 1) cl++; }
+  const pct = p => { let a = 0; for (let i = 0; i < 256; i++) { a += h[i]; if (a >= n * p) return Math.round(i / 2.55); } return 100; };
+  return { luminance_percentiles_0_100: { p1: pct(0.01), p10: pct(0.1), p50: pct(0.5), p90: pct(0.9), p99: pct(0.99) }, mean_rgb_0_100: [r, g, b].map(v => Math.round(v / n / 2.55)), clipped_highlights_percent: +(ch / n * 100).toFixed(2), clipped_shadows_percent: +(cl / n * 100).toFixed(2) };
+}
+function stateForClaude() {
+  const d = recipeDiff(P), o = {}; for (const k in d) if (k !== 'masks' && k !== 'geo') o[k] = d[k];
+  return { settings_changed_from_neutral: o, crop_aspect: P.geo.aspect, straighten_degrees: P.geo.angle, masks: P.masks.map((m, i) => ({ index: i, type: m.type, name: m.name, on: m.on, invert: m.invert, adjustments: Object.fromEntries(Object.entries(m.adj).filter(([k, v]) => v !== 0)) })), rendered_result: renderedStats() };
+}
+const ADJ_DOC = 'exposure (-5..5 stops), contrast, highlights, shadows, whites, blacks, temp (+ warmer, - cooler), tint (+ magenta, - green), vibrance, saturation, texture, clarity, dehaze (all -100..100), sharpen (0..150), sharpMask (0..100), nr and nrColor (noise reduction 0..100), vignette (-100 darkens the corners), grain (0..100), grainSize, grainRough (0..100), halation (0..100, red glow around lights), bloom (0..100), ca (-100..100 colour fringing), lookAmt (0..100 strength of the film look)';
+// the editor's own functions, offered to Claude. Every call is validated, animated and lands in History.
+function makeTools(log) {
+  let chain = Promise.resolve();
+  const q = fn => (input, ctx) => { const run = chain.then(async () => { if (ctx && ctx.signal && ctx.signal.aborted) throw new Error('stopped'); return fn(input || {}); }); chain = run.catch(() => {}); return run; };
+  const done = async (label, target, ms) => { log(label); if (target) await tweenTo(target, ms || 520); syncAll(); invalidate(0); commit('Claude: ' + label); };
+  const adjIn = (src, lim) => { const out = {}; for (const k in src) { if (!(k in lim)) continue; const v = Number(src[k]); if (!Number.isFinite(v)) continue; out[k] = clamp(v, lim[k][0], lim[k][1]); } return out; };
+  const scal = {}; for (const k in DEF) if (typeof DEF[k] === 'number') scal[k] = rangeOf(k);
+  const madj = {}; MASK_ADJ.forEach(k => { madj[k] = k === 'exposure' ? [-4, 4] : [-100, 100]; });
+  const num = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? clamp(v, lo, hi) : d; };
+  const short = o => Object.entries(o).slice(0, 5).map(([k, v]) => (NAMES[k] || k) + ' ' + (v > 0 ? '+' : '') + (Math.abs(v) < 10 && v % 1 ? v.toFixed(2) : Math.round(v))).join(', ') + (Object.keys(o).length > 5 ? ' …' : '');
+  return [
+    { name: 'get_photo_state', description: 'Returns the current settings, the list of masks and tonal statistics of the rendered result (luminance percentiles, mean colour, clipping). Use it to check your work after changes.', inputSchema: { type: 'object', properties: {} },
+      execute: q(async () => { await new Promise(r => setTimeout(r, 260)); return stateForClaude(); }) },
+    { name: 'set_adjustments', description: 'Sets global sliders. Pass only the ones you want to change, as absolute values. Returns the values applied. Sliders: ' + ADJ_DOC + '.', inputSchema: { type: 'object', properties: { values: { type: 'object', description: 'slider name to number', additionalProperties: { type: 'number' } } }, required: ['values'] },
+      execute: q(async i => { const v = adjIn(i.values && typeof i.values === 'object' ? i.values : i, scal); if (!Object.keys(v).length) throw new Error('no known slider names in values'); await done(short(v), v); return { applied: v }; }) },
+    { name: 'set_tone_curve', description: 'Sets the tone curve for one channel as 2 to 8 points [input, output], each 0..1, input ascending. channel is rgb, r, g or b. A matte look lifts the first point, e.g. [[0,0.08],[0.5,0.5],[1,0.96]].', inputSchema: { type: 'object', properties: { channel: { type: 'string', enum: ['rgb', 'r', 'g', 'b'] }, points: { type: 'array', items: { type: 'array', items: { type: 'number' } } } }, required: ['channel', 'points'] },
+      execute: q(async i => { const ch = ['rgb', 'r', 'g', 'b'].includes(i.channel) ? i.channel : 'rgb'; const t = sanitizeRecipe({ curve: { [ch]: i.points } }); if (isIdentCurve(t.curve[ch]) && !(Array.isArray(i.points) && i.points.length === 2)) throw new Error('points must be 2..8 pairs of numbers in 0..1'); P.curve[ch] = t.curve[ch]; S.curveCh = ch; await done('Tone curve ' + ch.toUpperCase()); return { applied: P.curve[ch] }; }) },
+    { name: 'set_color_mixer', description: 'Adjusts one colour band: hue shift, saturation and luminance, each -100..100. band is one of red, orange, yellow, green, aqua, blue, purple, magenta. Skin lives mostly in orange.', inputSchema: { type: 'object', properties: { band: { type: 'string' }, hue: { type: 'number' }, saturation: { type: 'number' }, luminance: { type: 'number' } }, required: ['band'] },
+      execute: q(async i => { const bi = HSL_BANDS.findIndex(b => b.toLowerCase() === String(i.band).toLowerCase()); if (bi < 0) throw new Error('unknown band'); const cur = P.hsl[bi], v = [num(i.hue, -100, 100, cur[0]), num(i.saturation, -100, 100, cur[1]), num(i.luminance, -100, 100, cur[2])]; const hs = P.hsl.map(b => b.slice()); hs[bi] = v; await done(HSL_BANDS[bi] + ' H' + Math.round(v[0]) + ' S' + Math.round(v[1]) + ' L' + Math.round(v[2]), { hsl: hs }); return { applied: v }; }) },
+    { name: 'set_color_grading', description: 'Tints the shadows, midtones and highlights. Each zone takes hue (degrees: 30 red, 60 orange, 100 yellow, 142 green, 196 aqua, 256 blue, 304 purple, 340 magenta), saturation 0..100 (20 is already clear) and luminance -100..100. blending 0..100, balance -100..100.', inputSchema: { type: 'object', properties: { shadows: { type: 'object' }, midtones: { type: 'object' }, highlights: { type: 'object' }, blending: { type: 'number' }, balance: { type: 'number' } } },
+      execute: q(async i => { const g = JSON.parse(JSON.stringify(P.grade)); for (const [a, z] of [['shadows', 'sh'], ['midtones', 'mid'], ['highlights', 'hi']]) if (i[a] && typeof i[a] === 'object') g[z] = [((num(i[a].hue, -720, 720, g[z][0]) % 360) + 360) % 360, num(i[a].saturation, 0, 100, g[z][1]), num(i[a].luminance, -100, 100, g[z][2])]; g.blend = num(i.blending, 0, 100, g.blend); g.balance = num(i.balance, -100, 100, g.balance); await done('Colour grading', { grade: g }); return { applied: g }; }) },
+    { name: 'apply_look', description: 'Applies a look (a recipe plus colour response) at a strength 0..100. Looks: ' + LOOKS.filter(l => !l.legacy).map(l => l.id + (l.tag ? ' (' + l.tag + ')' : '')).join(', ') + '.', inputSchema: { type: 'object', properties: { look: { type: 'string' }, strength: { type: 'number' } }, required: ['look'] },
+      execute: q(async i => { const L = LOOKS.find(l => l.id === String(i.look).toLowerCase() || l.name.toLowerCase() === String(i.look).toLowerCase()); if (!L) throw new Error('unknown look; use one of ' + LOOKS.filter(l => !l.legacy).map(l => l.id).join(', ')); P.look = L.id; const a = num(i.strength, 0, 100, 100); await done('Look ' + L.name + ' ' + Math.round(a) + '%', { lookAmt: a }); return { applied: { look: L.id, strength: a } }; }) },
+    { name: 'add_mask', description: 'Adds a local mask with its own adjustments and returns its index and how much of the frame it covers. type: sky, subject (both computed from the photo), linear (from: [x,y] full effect, to: [x,y] no effect, in 0..1 image coordinates with y down), radial (center [x,y], radius [rx,ry] as fractions of image height, feather 0..100), luminance (range_from, range_to 0..100), color (color "#rrggbb", tolerance 1..100). invert flips it. adjustments: exposure (-4..4), contrast, highlights, shadows, temp, tint, saturation, clarity, dehaze, sharpen (-100..100).',
+      inputSchema: { type: 'object', properties: { type: { type: 'string', enum: ['sky', 'subject', 'linear', 'radial', 'luminance', 'color'] }, name: { type: 'string' }, from: { type: 'array', items: { type: 'number' } }, to: { type: 'array', items: { type: 'number' } }, center: { type: 'array', items: { type: 'number' } }, radius: { type: 'array', items: { type: 'number' } }, feather: { type: 'number' }, range_from: { type: 'number' }, range_to: { type: 'number' }, color: { type: 'string' }, tolerance: { type: 'number' }, invert: { type: 'boolean' }, adjustments: { type: 'object', additionalProperties: { type: 'number' } } }, required: ['type'] },
+      execute: q(async i => {
+        if (!GL) throw new Error('masks are unavailable in this browser');
+        if (P.masks.length >= MAXM) throw new Error('this photo already has ' + MAXM + ' masks; update or remove one');
+        const type = { luminance: 'lum', colour: 'color' }[i.type] || i.type; if (!MASK_TYPES[type] || type === 'brush') throw new Error('unknown mask type');
+        const spec = { type, name: typeof i.name === 'string' ? i.name : undefined, invert: !!i.invert, p0: i.from, p1: i.to, c: i.center, r: i.radius, feather: i.feather, lo: i.range_from, hi: i.range_to, tol: i.tolerance, adj: adjIn(i.adjustments || {}, madj) };
+        if (type === 'color') { const m = /^#?([0-9a-f]{6})$/i.exec(String(i.color || '')); if (!m) throw new Error('color must be "#rrggbb"'); const n = parseInt(m[1], 16); spec.lab = oklab(toLin((n >> 16) / 255), toLin((n >> 8 & 255) / 255), toLin((n & 255) / 255)); }
+        const m = sanitizeMask(spec); let cover = null;
+        if (type === 'sky' || type === 'subject') { const r = type === 'sky' ? skyMask(S.cur) : subjectMask(S.cur); if (r.cover < 0.01) throw new Error('no ' + type + ' found in this photo'); m.raster = r.raster; cover = Math.round(r.cover * 100); }
+        const adj = m.adj; m.adj = newAdj(); P.masks.push(m); S.sel = P.masks.length - 1; syncAll(); invalidate(1);
+        log('Mask: ' + m.name); await new Promise(r => setTimeout(r, reduceMotion ? 0 : 450));
+        const items = {}; for (const k in adj) items[k] = adj[k];
+        cancelTweens(true); await tweenMask(m, items, 520); commit('Claude: mask ' + m.name);
+        return { index: P.masks.length - 1, coverage_percent: cover, applied: adj };
+      }) },
+    { name: 'select_region', description: 'Selects one thing you can see in the photo (a person, the red car, a lamp) as a mask with its own adjustments: you give where it is, the page grows an edge-aware selection from your points. Coordinates are 0..1000 across the width and down the height of the image you were shown, origin top-left. boxes: tight boxes around it [[x0,y0,x1,y1]]; inside: 3 to 8 points on it; outside: 2 to 6 points just beside it. adjustments: same names as add_mask. Returns the coverage.',
+      inputSchema: { type: 'object', properties: { name: { type: 'string' }, boxes: { type: 'array', items: { type: 'array', items: { type: 'number' } } }, inside: { type: 'array', items: { type: 'array', items: { type: 'number' } } }, outside: { type: 'array', items: { type: 'array', items: { type: 'number' } } }, adjustments: { type: 'object' } }, required: ['name'] },
+      execute: q(async i => {
+        if (!GL) throw new Error('masks are unavailable in this browser'); if (P.masks.length >= MAXM) throw new Error('this photo already has ' + MAXM + ' masks');
+        const pts = a => (Array.isArray(a) ? a : []).filter(p => Array.isArray(p) && p.length >= 2).slice(0, 10).map(p => outToSrc(P1000(p[0]), P1000(p[1])));
+        const boxes = (Array.isArray(i.boxes) ? i.boxes : []).filter(b => Array.isArray(b) && b.length >= 4).slice(0, 4).map(b => { const a = outToSrc(P1000(Math.min(b[0], b[2])), P1000(Math.min(b[1], b[3]))), c = outToSrc(P1000(Math.max(b[0], b[2])), P1000(Math.max(b[1], b[3]))); return [Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.max(a[0], c[0]), Math.max(a[1], c[1])]; });
+        const fg = pts(i.inside), bg = pts(i.outside); if (!fg.length && !boxes.length) throw new Error('give inside points or a box');
+        const r = growRegion(S.cur, fg, bg, boxes); if (r.cover < 0.002) throw new Error('the selection came out empty; give points closer to the middle of it');
+        log('Select: ' + String(i.name).slice(0, 30)); const m = await placeGrown(r, String(i.name || 'Selection')); if (!m) throw new Error('no room for another mask');
+        const adj = adjIn(i.adjustments || {}, madj); if (Object.keys(adj).length) { cancelTweens(true); await tweenMask(m, adj, 520); commit('Claude: ' + m.name); }
+        return { index: P.masks.indexOf(m), coverage_percent: Math.round(r.cover * 100), applied: adj };
+      }) },
+    { name: 'update_mask', description: 'Changes an existing mask by index: adjustments (same names as add_mask), amount 0..100, invert, or remove: true.', inputSchema: { type: 'object', properties: { index: { type: 'number' }, adjustments: { type: 'object', additionalProperties: { type: 'number' } }, amount: { type: 'number' }, invert: { type: 'boolean' }, remove: { type: 'boolean' } }, required: ['index'] },
+      execute: q(async i => { const ix = Math.round(Number(i.index)), m = P.masks[ix]; if (!m) throw new Error('no mask at that index'); if (i.remove) { P.masks.splice(ix, 1); uploaded = []; S.sel = Math.min(S.sel, P.masks.length - 1); await done('Remove mask ' + m.name); return { removed: true }; } if (typeof i.invert === 'boolean') m.invert = i.invert; if (i.amount != null) m.opacity = num(i.amount, 0, 100, m.opacity); S.sel = ix; const a = adjIn(i.adjustments || {}, madj); log('Mask ' + m.name + ': ' + (short(a) || 'updated')); await tweenMask(m, a, 480); syncAll(); commit('Claude: mask ' + m.name); return { applied: a }; }) },
+    { name: 'set_geometry', description: 'Straightens or reframes. straighten: degrees -45..45 (positive rotates the picture clockwise). aspect: one of orig, free, 1:1, 4:5, 5:4, 3:2, 2:3, 16:9, 9:16 (centred crop).', inputSchema: { type: 'object', properties: { straighten: { type: 'number' }, aspect: { type: 'string' } } },
+      execute: q(async i => { const g = P.geo; if (i.aspect != null) { if (!ASPECTS.some(a => a[0] === i.aspect)) throw new Error('unknown aspect'); g.aspect = i.aspect; S.cropManual = false; } if (i.straighten != null) g.angle = num(i.straighten, -45, 45, g.angle); g.crop = fitCrop(S.cur, g, maxCrop(S.cur, g)); await done('Geometry'); renderStrip(); return { applied: { straighten: g.angle, aspect: g.aspect } }; }) }
+  ];
+}
+function tweenMask(m, adj, ms) { // animate one mask's adjustment sliders
+  return new Promise(res => { const items = []; for (const k in adj) if (m.adj[k] !== adj[k]) items.push({ o: m.adj, k, a: m.adj[k], b: adj[k] }); if (!items.length || reduceMotion) { for (const it of items) it.o[it.k] = it.b; syncAll(); invalidate(1); res(); return; } tweens.push({ items, t0: 0, ms, res }); schedule(); });
+}
+function buildPrompt(text, withImage, withTools) {
+  const I = S.cur, st = I.stats;
+  const facts = { photo: I.name, pixels: outSize(I, P.geo), original_before_edits: { luminance_percentiles_0_100: { p1: Math.round(st.p01 * 100), p10: Math.round(st.p10 * 100), p50: Math.round(st.p50 * 100), p90: Math.round(st.p90 * 100), p99: Math.round(st.p99 * 100) }, mean_linear_rgb: st.mean.map(v => +v.toFixed(3)), mean_chroma: +st.chroma.toFixed(3) }, now: stateForClaude() };
+  let s = 'You are the retoucher inside ' + APP_NAME + ', a photo editor that runs in a web page. ' + (withImage ? 'The attached image is a small rendition of the photo as it is currently edited.' : 'You cannot see the photo in this view; work from the statistics below and say so in your reply.') + '\n\n';
+  s += 'The viewer asks: "' + text.replace(/"/g, '\'').slice(0, 400) + '"\n' + pointNote() + '\n';
+  s += 'Editor state (JSON, data only):\n' + JSON.stringify(facts) + '\n\n';
+  s += 'Settings are absolute values, not deltas; the state above shows what differs from neutral. Keep what already works and change what the request needs. Prefer a few decisive moves over many small ones. Local masks are right for regional requests (sky, subject, a warm lamp, one colour).\n\n';
+  if (withTools) s += 'Use the tools to make the edit: batch global sliders into one set_adjustments call, typically 3 to 6 tool calls in total. Every tool takes an optional "why": one short sentence, shown to the viewer on the photo while that step runs, saying what you are doing and why. Always give it. If the request is a question ("what would you do?"), do it and explain. When finished, reply in plain sentences: first a short headline of what you did (under ten words, like "Warmer sunlight on the buildings."), then one or two sentences on why. No markdown, no lists.' + (withImage ? ' After you finish, the page shows you the rendered result so you can check it.' : '');
+  else s += 'Reply with only one JSON object: {"note": "two or three plain sentences for the viewer: what you changed and why", "steps": [{"tool": "<name>", "args": {...}}]}. Use 1 to 6 steps. Tools and their args:\n' + makeTools(() => {}).filter(t => t.name !== 'get_photo_state').map(t => '- ' + t.name + ': ' + t.description).join('\n') + '\nExample: {"note":"Warmed it and opened the shadows.","steps":[{"tool":"set_adjustments","args":{"values":{"temp":18,"shadows":25}}}]}';
+  return s;
+}
+const ASK_ERR = {
+  rate_limited: 'Claude is busy, or you have reached a usage limit. Try again in a little while.', refused: 'Claude declined that request. Try wording it differently.', session_expired: 'Your Claude session has expired. Sign in again, then retry.',
+  image_rejected: 'Claude could not read the rendition of this photo.', empty_completion: 'Claude returned nothing. Try a simpler request.', prompt_too_large: 'That request is too long. Shorten it and try again.', upstream_error: 'The connection to Claude dropped before it finished.'
+};
+async function askClaude(text) {
+  text = String(text || '').trim(); if (!text || !S.sample) return;
+  if (askBusy) return; const now = Date.now();
+  if (now < askCool) { askUI({ text: 'Give it ' + Math.ceil((askCool - now) / 1000) + ' more seconds before asking again.' }); return; }
+  endIntro(); if (S.tool !== 'view') setTool('view');
+  askBusy = true; askLastText = text; askCtl = new AbortController(); const ctl = askCtl, sample = S.sample;
+  const steps = [], t0 = Date.now(), hi0 = S.cur.hi, img0 = S.cur;
+  const log = s => { steps.push(s); askUI({ busy: true, text: stream || 'Working…', steps: steps.join('  ·  '), btn: ['Stop', () => ctl.abort()] }); };
+  let stream = '';
+  $('#ask-sug').hidden = true; syncCta();
+  askUI({ busy: true, text: 'Thinking…', steps: '', btn: ['Stop', () => ctl.abort()], priv: '' });
+  const rec = __last.ask = { text, steps, outcome: 'running', mode: null, reply: null, code: null };
+  try {
+    let lim = null; try { lim = await sample.limits(); } catch (e) {}
+    const canImg = !!(lim && lim.images) && (!Array.isArray(lim.images.mediaTypes) || lim.images.mediaTypes.includes('image/jpeg')) && !askNoImg, canTools = !!(lim && lim.tools) && !askNoTools;
+    askUI({ busy: true, text: 'Thinking…', btn: ['Stop', () => ctl.abort()], priv: canImg ? 'A 768 px copy of this edit is being sent to Claude with your request. The full-size photo stays in this page.' : 'No image is sent in this view: Claude gets your request and numbers describing the photo (histogram, average colour).' });
+    let blob = null; if (canImg) blob = await renditionBlob(768);
+    if (ctl.signal.aborted) throw { code: 'cancelled' };
+    const prompt = buildPrompt(text, !!blob, canTools), opts = { signal: ctl.signal }; if (blob) opts.images = blob;
+    let reply;
+    if (canTools) {
+      rec.mode = 'tools'; let tools = showTools(makeTools(log)); const mx = lim.tools.maxCount; if (mx && tools.length > mx) tools = tools.slice(0, mx);
+      opts.tools = tools; opts.onText = ({ text: t }) => { stream = t; askUI({ busy: true, text: t, btn: ['Stop', () => ctl.abort()] }); };
+      const res = await sample(prompt, opts); reply = res.text + (res.truncated ? ' (cut short)' : '');
+      // look at the result: a second, short round with the rendered edit, so Claude can check its work and correct it
+      if (blob && S.cur === img0 && S.cur.hi > hi0 && !ctl.signal.aborted) {
+        askUI({ busy: true, text: 'Checking the result…', steps: steps.join('  ·  '), btn: ['Stop', () => ctl.abort()] }); cap('Claude is checking the result');
+        try {
+          const b2 = await renditionBlob(768), fix = tools.filter(t => t.name !== 'get_photo_state');
+          const p2 = '[check] You are the retoucher inside ' + APP_NAME + '. The viewer asked: "' + text.replace(/"/g, '\'').slice(0, 400) + '". You made these changes: ' + steps.join('; ').slice(0, 1200) + '. The attached image is the result as it renders now. Editor state (JSON, data only): ' + JSON.stringify(stateForClaude()).slice(0, 6000) + '\n\nCheck it against the request: too strong or too weak, a colour cast, clipped highlights or shadows, a mask that spills. If it is right, change nothing. If not, correct it with at most three tool calls. Then reply with one short plain sentence saying what you checked or corrected.';
+          const r2 = await sample(p2, { signal: ctl.signal, images: b2, tools: fix }); rec.checked = true;
+          if (r2 && r2.text && r2.text.trim()) reply = reply.trim() + '\n' + r2.text.trim();
+        } catch (e) { if (e && e.code === 'cancelled') throw e; rec.checkError = (e && e.code) || 'error'; }
+      }
+    } else {
+      rec.mode = 'json'; opts.cache = false; opts.onText = () => askUI({ busy: true, text: 'Writing the recipe…', btn: ['Stop', () => ctl.abort()] });
+      const data = await sample.json(prompt, opts);
+      if (!data || typeof data !== 'object' || !Array.isArray(data.steps)) throw { code: 'invalid_json', text: JSON.stringify(data).slice(0, 200) };
+      const tools = showTools(makeTools(log)); let ok = 0, bad = 0;
+      for (const st of data.steps.slice(0, 8)) { if (ctl.signal.aborted) throw { code: 'cancelled' }; const t = st && tools.find(x => x.name === st.tool); if (!t || t.name === 'get_photo_state') { bad++; continue; } try { await t.execute(st.args || {}, { signal: ctl.signal }); ok++; } catch (e) { bad++; } }
+      if (!ok) throw { code: 'invalid_json', text: 'no usable steps' };
+      reply = (typeof data.note === 'string' ? data.note : 'Done.') + (bad ? ' (' + bad + ' step' + (bad > 1 ? 's' : '') + ' could not be applied.)' : '');
+    }
+    askRepairs = 0; rec.outcome = 'done'; rec.reply = reply;
+    const n = S.cur === img0 ? S.cur.hi - hi0 : 0;
+    askUI({ text: reply, steps: steps.length ? steps.join('  ·  ') + '   (' + Math.round((Date.now() - t0) / 1000) + ' s, ' + n + ' history step' + (n === 1 ? '' : 's') + ')' : 'No changes were needed.', btn: n ? ['Undo all', () => { if (S.cur === img0) { goHist(hi0); askUI({ text: 'Reverted to how it was before you asked.', steps: '' }); } }] : null, priv: '' });
+    $('#ask-in').value = '';
+  } catch (e) {
+    const code = (e && e.code) || 'upstream_error'; rec.outcome = 'error'; rec.code = code;
+    const kept = steps.length ? steps.join('  ·  ') : '';
+    const retry = ['Try again', () => askClaude(askLastText)];
+    if (code === 'cancelled') askUI({ text: steps.length ? 'Stopped. What Claude had already changed is in History.' : 'Stopped.', steps: kept, priv: '' });
+    else if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(code)) { S.sample = null; showAsk(false); toast('Claude is not available here. Auto and the looks do the same job by hand.', 3600); }
+    else if (code === 'images_unavailable') { askNoImg = true; askUI({ text: 'This view cannot send images to Claude. Ask again and it will work from the numbers instead.', steps: kept, btn: retry, priv: '' }); }
+    else if (code === 'tools_unavailable') { askNoTools = true; askUI({ text: 'This view cannot let Claude drive the sliders directly. Ask again and it will send a recipe instead.', steps: kept, btn: retry, priv: '' }); }
+    else if (code === 'invalid_json') { askRepairs++; askUI({ text: askRepairs < 3 ? 'Claude’s answer was not a usable recipe.' : 'Still not a usable recipe. Try a simpler request.', steps: kept, btn: askRepairs < 3 ? retry : null, priv: '' }); }
+    else if (code === 'rate_limited') { askCool = Date.now() + 20000; askUI({ text: ASK_ERR.rate_limited, steps: kept, priv: '' }); }
+    else if (code === 'refused') askUI({ text: ASK_ERR.refused, steps: kept, priv: '' });
+    else askUI({ text: (ASK_ERR[code] || ASK_ERR.upstream_error) + (steps.length ? ' The steps listed were applied and are in History.' : ''), steps: kept, btn: code === 'upstream_error' || !ASK_ERR[code] ? retry : null, priv: '' });
+  }
+  pointDone(); askBusy = false; askCtl = null; $('#ask-sug').hidden = false;   // the chips belong to the panel: back as soon as the run ends
+  cap(null); S.flash = false; invalidate(1); syncCta();
+}
+// A test double for the `sample` capability. Inert unless a test calls __app.mock().
+// a reply as long as the real ones: a headline, then several sentences (used by the round-6 tests)
+const MOCK_LONG = 'Warmer sunlight on the street. I raised the colour temperature and added a touch of magenta so the brick and the glass tower pick up a late-afternoon glow, lifted the shadows under the overpass, and pulled the highlights back so the pale clouds keep their detail. A sky mask cools and deepens the sky slightly so the warmth reads on the buildings rather than everywhere, and a linear gradient darkens the road a little to hold the eye on the tower. If it feels too orange, lowering Temp is the quickest fix.';
+function mockSample(spec) {
+  const rec = { calls: [], results: [] };
+  const run = (json, input, opts) => new Promise((res, rej) => {
+    opts = opts || {}; const isCheck = typeof input === 'string' && input.startsWith('[check]'); rec.calls.push({ check: isCheck, json, input, hasImage: !!opts.images, nImages: Array.isArray(opts.images) ? opts.images.length : opts.images ? 1 : 0, tier: opts.modelTier || null, cache: opts.cache, tools: (opts.tools || []).map(t => t.name) });
+    const sig = opts.signal; let acc = '', dead = false;
+    const fail = (code, text) => { if (dead) return; dead = true; const e = { code, message: 'mock ' + code }; if (text) e.text = text; rej(e); };
+    if (sig) { if (sig.aborted) return fail('cancelled'); sig.addEventListener('abort', () => fail('cancelled', acc)); }
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    (async () => {
+      await wait(spec.delay == null ? 40 : spec.delay); if (dead) return;
+      if (spec.fail && !spec.failAfter) return fail(spec.fail);
+      if (opts.images && spec.images === false) return fail('images_unavailable');
+      if (opts.tools && spec.tools === false) return fail('tools_unavailable');
+      const script = isCheck ? spec.checkScript : spec.script;
+      if (!json && opts.tools && script) {
+        let n = 0;
+        for (const st of script) {
+          if (dead) return; const t = opts.tools.find(x => x.name === st.tool); let r;
+          try { r = t ? await t.execute(st.args || {}, { signal: sig || new AbortController().signal }) : 'Error: no such tool'; } catch (e) { r = 'Error: ' + (e && e.message); }
+          rec.results.push(r); n++; if (spec.fail && spec.failAfter === n) return fail(spec.fail, acc); await wait(spec.stepDelay == null ? 30 : spec.stepDelay);
+        }
+      }
+      const jv = json && typeof spec.json === 'function' ? spec.json(typeof input === 'string' ? input : JSON.stringify(input), opts) : spec.json;
+      const text = json ? (spec.badJson ? 'Here is what I would do: brighten it.' : JSON.stringify(jv)) : isCheck ? (spec.checkText || 'Checked the result: it does what you asked.') : spec.long ? MOCK_LONG : (spec.text || 'Done.');
+      for (const part of text.match(/[\s\S]{1,14}/g) || []) { if (dead) return; acc += part; try { opts.onText && opts.onText({ text: acc, delta: part }); } catch (e) {} await wait(spec.charDelay == null ? 4 : spec.charDelay); }
+      if (dead) return; dead = true;
+      if (json) { if (spec.badJson) return rej({ code: 'invalid_json', message: 'mock', text }); res(JSON.parse(text)); }
+      else res({ text: acc, truncated: !!spec.truncated, modelTierApplied: 'default' });
+    })();
+  });
+  const f = (i, o) => run(false, i, o); f.json = (i, o) => run(true, i, o);
+  f.limits = async () => { const l = { maxPromptBytes: 262144 }; if (spec.images !== false || spec.limitsLie) l.images = { maxCount: 4, maxInputBytes: 2e7, mediaTypes: ['image/jpeg', 'image/png', 'image/webp'] }; if (spec.tools !== false || spec.limitsLie) l.tools = { maxCount: spec.maxTools || 16 }; if (spec.noLimits) throw { code: 'upstream_error' }; return l; };
+  f.rec = rec; return f;
+}
+// ============================================================================
+// Export. The edit is made on a working copy (at most SRC_MAX px); an export
+// renders the original file at its own size, in tiles, so a 24 MP photo comes
+// out at 24 MP. Camera metadata is written back into the JPEG. The dialog
+// leads with three destinations (Post, Story, Carousel) and keeps the file
+// settings under More.
+// ============================================================================
+let EXPORT_TILE = 1536;
+// the size the edit renders at when nothing limits it: the original's pixels through the crop
+function fullOutSize(img, p) { const [ow, oh] = outSize(img, (p || P).geo), k = img.origW && img.origW > img.w ? img.origW / img.w : 1; return [Math.round(ow * k), Math.round(oh * k)]; }
+// decode the original file at full size for this export (library photos keep it in IndexedDB)
+async function originalSource(img) {
+  if (!GL || !img.dbid || !(img.origW > img.w)) return null;
+  const blob = img.lib ? await libOriginal(img) : null; if (!blob) return null;
+  let bmp, dec; try { dec = await decodeOriginal(blob, E.maxTex || 4096); bmp = dec.bmp; } catch (e) { return null; }
+  const fsrc = sourceOfDecoded(dec, E.maxTex || 4096); if (fsrc) { if (bmp.close) bmp.close(); return fsrc.src; }
+  let w = bmp.width, h = bmp.height, src = bmp; const lim = E.maxTex || 4096;
+  if (Math.max(w, h) > lim) { const k = lim / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); src = smallCanvas(bmp, bmp.width, bmp.height, Math.max(w, h)); }
+  const t = E.sourceFrom(src, w, h); if (bmp.close) bmp.close();
+  return t;
+}
+// render p at w x h through the full pipeline, in overlapping tiles; returns a 2-D canvas
+async function renderTiled(img, p, w, h, sharp, onProgress) {
+  if (!GL) return cpuRender(img, p, w, h, false).after;
+  const [ow] = outSize(img, p.geo), long = Math.max(w, h);
+  const s = w / ow;                    // output px per working-copy px, what the pipeline calls scale
+  const big = s > 1.001 ? await originalSource(img) : null;   // more pixels than the working copy has: read the original
+  const srcImg = big ? Object.assign({}, img, { src: big, trans: img.trans }) : img;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const x = cv.getContext('2d');
+  if (!x) throw new Error('canvas');
+  syncMasks(img, p);
+  const T = EXPORT_TILE, M = Math.min(512, Math.max(48, Math.round(long * 0.06))), pipe = E.pipe();
+  const one = w <= T + 2 * M && h <= T + 2 * M;
+  const nx = one ? 1 : Math.ceil(w / T), ny = one ? 1 : Math.ceil(h / T); let done = 0;
+  try {
+    for (let ty = 0; ty < ny; ty++) for (let tx = 0; tx < nx; tx++) {
+      const x0 = one ? 0 : tx * T, y0 = one ? 0 : ty * T, tw = one ? w : Math.min(T, w - x0), th = one ? h : Math.min(T, h - y0);
+      const rx = Math.max(0, x0 - M), ry = Math.max(0, y0 - M), rw = Math.min(w, x0 + tw + M) - rx, rh = Math.min(h, y0 + th + M) - ry;
+      renderWith(pipe, srcImg, p, rw, rh, 0, { scale: s, sel: -1, outSharp: [0, 0.4, 0.8, 1.3][sharp || 0], seed: 0, tile: [rx / w, ry / h, rw / w, rh / h], longPx: long });
+      const px = E.readFinal(pipe); for (let i = 3; i < px.length; i += 4) px[i] = 255;
+      x.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), rw, rh), rx, ry, x0 - rx, y0 - ry, tw, th);
+      done++; if (onProgress) onProgress(done / (nx * ny));
+      if (nx * ny > 1) await new Promise(r => setTimeout(r, 0));   // keep the page responsive between tiles
+    }
+  } finally { E.freePipe(pipe); if (big) E.freeTex(big.tex); lastPipeKey = ''; lutKey = ''; }
+  return cv;
+}
+
+// one small tile, synchronously (the first-screen hero prints)
+function renderTiledSync(img, p, w, h) {
+  if (!GL || Math.max(w, h) > EXPORT_TILE) return null;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const x = cv.getContext('2d'); if (!x) return null;
+  const [ow] = outSize(img, p.geo), pipe = E.pipe(); syncMasks(img, p);
+  try { renderWith(pipe, img, p, w, h, 0, { scale: w / ow, sel: -1, outSharp: 0.4, seed: 0, longPx: Math.max(w, h) }); const px = E.readFinal(pipe); for (let i = 3; i < px.length; i += 4) px[i] = 255; x.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0); }
+  finally { E.freePipe(pipe); lastPipeKey = ''; lutKey = ''; }
+  return cv;
+}
+// ---- EXIF: a fresh little-endian APP1 with the camera fields we read, orientation reset, and your credit ----
+function exifSegment(x, o) {
+  x = x || {}; o = o || {};
+  const asc = s => { const b = []; for (const ch of String(s).slice(0, 120)) { const c = ch.charCodeAt(0); b.push(c < 32 || c > 126 ? 63 : c); } b.push(0); return b; };
+  const rat = (v, den) => { den = den || 10000; return [Math.round(v * den), den]; };
+  const ifd0 = [], exif = [];
+  const add = (list, tag, type, val) => list.push({ tag, type, val });
+  if (x.make) add(ifd0, 0x010F, 2, asc(x.make)); if (x.model) add(ifd0, 0x0110, 2, asc(x.model));
+  add(ifd0, 0x0112, 3, [1]);
+  add(ifd0, 0x0131, 2, asc(APP_NAME));
+  if (o.artist) add(ifd0, 0x013B, 2, asc(o.artist));
+  if (o.copyright) add(ifd0, 0x8298, 2, asc(o.copyright));
+  if (x.exposureTime) add(exif, 0x829A, 5, [rat(x.exposureTime, x.exposureTime < 1 ? 1000000 : 100)]);
+  if (x.fNumber) add(exif, 0x829D, 5, [rat(x.fNumber, 100)]);
+  if (x.iso) add(exif, 0x8827, 3, [Math.min(65535, Math.round(x.iso))]);
+  if (x.taken) add(exif, 0x9003, 2, asc(x.taken));
+  if (x.bias) add(exif, 0x9204, 10, [rat(x.bias, 100)]);
+  if (x.focalLength) add(exif, 0x920A, 5, [rat(x.focalLength, 100)]);
+  if (o.w) add(exif, 0xA002, 4, [o.w]); if (o.h) add(exif, 0xA003, 4, [o.h]);
+  if (x.focal35) add(exif, 0xA405, 3, [Math.round(x.focal35)]);
+  if (x.lens) add(exif, 0xA434, 2, asc(x.lens));
+  add(ifd0, 0x8769, 4, [0]);   // pointer, patched below
+  ifd0.sort((a, b) => a.tag - b.tag); exif.sort((a, b) => a.tag - b.tag);
+  const size = e => e.type === 2 ? e.val.length : e.type === 3 ? 2 * e.val.length : e.type === 4 ? 4 * e.val.length : 8 * e.val.length;
+  const ifdLen = l => 2 + l.length * 12 + 4 + l.reduce((a, e) => a + (size(e) > 4 ? size(e) + (size(e) & 1) : 0), 0);
+  const off0 = 8, offE = off0 + ifdLen(ifd0), total = offE + ifdLen(exif);
+  const buf = new ArrayBuffer(total), v = new DataView(buf), u8 = new Uint8Array(buf);
+  v.setUint16(0, 0x4949); v.setUint16(2, 42, true); v.setUint32(4, off0, true);
+  ifd0.find(e => e.tag === 0x8769).val = [offE];
+  const write = (list, at) => {
+    v.setUint16(at, list.length, true); let data = at + 2 + list.length * 12 + 4;
+    list.forEach((e, i) => { const p = at + 2 + i * 12, n = e.type === 2 ? e.val.length : e.val.length, sz = size(e);
+      v.setUint16(p, e.tag, true); v.setUint16(p + 2, e.type, true); v.setUint32(p + 4, n, true);
+      const put = (q) => { if (e.type === 2) e.val.forEach((c, k) => { u8[q + k] = c; }); else if (e.type === 3) e.val.forEach((c, k) => v.setUint16(q + k * 2, c, true)); else if (e.type === 4) e.val.forEach((c, k) => v.setUint32(q + k * 4, c, true)); else e.val.forEach((r, k) => { if (e.type === 10) { v.setInt32(q + k * 8, r[0], true); v.setInt32(q + k * 8 + 4, r[1], true); } else { v.setUint32(q + k * 8, Math.max(0, r[0]), true); v.setUint32(q + k * 8 + 4, r[1], true); } }); };
+      if (sz <= 4) put(p + 8); else { v.setUint32(p + 8, data, true); put(data); data += sz + (sz & 1); } });
+    v.setUint32(at + 2 + list.length * 12, 0, true);
+  };
+  write(ifd0, off0); write(exif, offE);
+  const seg = new Uint8Array(4 + 6 + total); seg[0] = 0xFF; seg[1] = 0xE1; const L = 2 + 6 + total; seg[2] = L >> 8; seg[3] = L & 255;
+  seg.set([0x45, 0x78, 0x69, 0x66, 0, 0], 4); seg.set(u8, 10); return seg;
+}
+async function withExif(blob, img, o) {
+  if (!blob || blob.type !== 'image/jpeg') return blob;
+  const a = new Uint8Array(await blob.arrayBuffer()); if (a[0] !== 0xFF || a[1] !== 0xD8) return blob;
+  const seg = exifSegment(img.exif, o);
+  return new Blob([a.subarray(0, 2), seg, a.subarray(2)], { type: 'image/jpeg' });
+}
+
+// ---- sizing ------------------------------------------------------------------------------------------
+// EXP.size: {mode: 'full' | 'long' | 'mp' | 'bytes', long, mp, mb}
+function exportDims(img, p, o) {
+  const [fw, fh] = fullOutSize(img, p), full = Math.max(fw, fh); let long = full;
+  const sz = o.size || { mode: o.long ? 'long' : 'full', long: o.long };
+  if (sz.mode === 'long' && sz.long) long = Math.min(full, sz.long);
+  if (sz.mode === 'mp' && sz.mp) long = Math.min(full, Math.round(Math.sqrt(sz.mp * 1e6 * Math.max(fw, fh) / Math.min(fw, fh))));
+  long = Math.min(long, GL ? 16384 : 4096); const s = long / full;
+  return [Math.max(8, Math.round(fw * s)), Math.max(8, Math.round(fh * s))];
+}
+// the size of the file that comes out, frame and destination included
+function exportOutDims(img, p, o) {
+  if (o.target === 'post') return [1080, 1350]; if (o.target === 'story') return [1080, 1920];
+  const [w, h] = exportDims(img, p, o); if (o.layout === 'pair') return [w * 2 + Math.max(2, Math.round(w * 0.012)), h];
+  if (o.frame === false || o.layout === 'split') return [w, h];
+  const L = frameLayout(w, h, p.frame); return L ? [Math.round(L.W), Math.round(L.H)] : [w, h];
+}
+async function encodeTo(cv, fmt, q, maxBytes) {
+  const type = fmt === 'png' ? 'image/png' : fmt === 'webp' ? 'image/webp' : 'image/jpeg';
+  if (!maxBytes || fmt === 'png') return canvasBlob(cv, type, fmt === 'png' ? undefined : (q || 90) / 100);
+  let lo = 0.35, hi = Math.min(0.98, (q || 92) / 100), best = null;   // a few rounds of bisection on quality
+  let b = await canvasBlob(cv, type, hi); if (b && b.size <= maxBytes) return b;
+  for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; b = await canvasBlob(cv, type, m); if (!b) break; if (b.size <= maxBytes) { best = b; lo = m; } else hi = m; }
+  if (best) return best;
+  const c2 = document.createElement('canvas'), k = Math.sqrt(maxBytes / Math.max(1, (b && b.size) || maxBytes * 2)) * 0.95; c2.width = Math.max(64, Math.round(cv.width * k)); c2.height = Math.max(64, Math.round(cv.height * k));
+  const x = c2.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(cv, 0, 0, c2.width, c2.height); return canvasBlob(c2, type, 0.8);
+}
+function coverInto(src, W, H, fill) {
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high';
+  if (fill === 'blur') { const s = Math.max(W / src.width, H / src.height) * 1.15; x.filter = 'blur(' + Math.round(W * 0.04) + 'px) brightness(.72) saturate(1.1)'; x.drawImage(src, (W - src.width * s) / 2, (H - src.height * s) / 2, src.width * s, src.height * s); x.filter = 'none';
+    const k = Math.min(W * 0.9 / src.width, H * 0.8 / src.height), w = src.width * k, h = src.height * k; x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = W * 0.03; x.shadowOffsetY = W * 0.01; x.drawImage(src, (W - w) / 2, (H - h) / 2, w, h); return cv; }
+  if (fill && fill[0] === '#') { x.fillStyle = fill; x.fillRect(0, 0, W, H); const k = Math.min(W * 0.92 / src.width, H * 0.92 / src.height), w = src.width * k, h = src.height * k; x.drawImage(src, (W - w) / 2, (H - h) / 2, w, h); return cv; }
+  const s = Math.max(W / src.width, H / src.height); x.drawImage(src, (W - src.width * s) / 2, (H - src.height * s) * 0.42, src.width * s, src.height * s); return cv;
+}
+// o: {size | long, fmt, q, sharp, layout, mark, frame, target, fill, exif, maxBytes, onProgress} -> {blob, w, h, fmt}
+async function renderExport(o) {
+  o = o || {}; const img = S.cur, pair = o.layout === 'pair' || o.layout === 'split';
+  let [w, h] = exportDims(img, P, o);
+  if (o.target) { // just enough pixels to fill the destination
+    const W = 1080, H = o.target === 'post' ? 1350 : 1920, [fw, fh] = fullOutSize(img, P), s = Math.min(1, Math.max(W / fw, H / fh) * 1.02);
+    w = Math.max(8, Math.round(fw * s)); h = Math.max(8, Math.round(fh * s)); }
