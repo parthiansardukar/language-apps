@@ -1,0 +1,619 @@
+  if (Array.isArray(s.mono) && s.mono.length === 3) L.mono = s.mono.map(v => clamp(+v || 0, 0, 1)); if (Number.isFinite(+s.sat)) L.sat = clamp(+s.sat, -1, 1);
+  if (Array.isArray(s.hsl) && s.hsl.length === 8) L.hsl = s.hsl.map(b => [0, 1, 2].map(j => clamp(+(b && b[j]) || 0, -100, 100)));
+  L.forImg = r.forImg || null; L.added = r.added || 0; L.thumb = typeof r.thumb === 'string' && r.thumb.startsWith('data:image/') ? r.thumb : null;
+  return L;
+}
+// at boot: the looks you kept join the strip (family "Yours"); Claude's looks wait for their photo
+async function loadSavedLooks() {
+  let recs = []; if (LIB.db && LIB.db.objectStoreNames.contains('looks')) { try { recs = await libTx('looks', 'readonly', st => st.getAll()) || []; } catch (e) { recs = []; } }
+  for (const v of LIB.memLooks.values()) recs.push(v);
+  recs.sort((a, b) => (a.added || 0) - (b.added || 0)); let n = 0;
+  for (const r of recs) { const L = lookFromRec(r); if (!L || LOOKS.some(l => l.id === L.id)) continue; n++;
+    if (L.forImg) (VIBE.byImg[L.forImg] = VIBE.byImg[L.forImg] || []).push(L); else { LOOKS.push(L); addProLookTile(L); } }
+  attachPhotoLooks(S.cur); if (SL) buildCells(); queueLooks(); if (S.cur && /^(my|cl)-/.test(P.look)) { syncAll(); invalidate(1); } __last.savedLooks = n; return n;
+}
+const VIBE = { byImg: {}, busy: false };
+const imgLookKey = I => I ? (I.dbid || (I.kind === 'sample' || I.kind === 'demo' ? I.kind + ':' + I.key : null)) : null;
+function attachPhotoLooks(I) { const k = imgLookKey(I); if (!I || !k || I.claudeLooks || !VIBE.byImg[k]) return; I.claudeLooks = VIBE.byImg[k]; registerClaudeLooks(I); }
+function persistPhotoLooks(I) { const k = imgLookKey(I); if (!k || !I.claudeLooks) return; VIBE.byImg[k] = I.claudeLooks; I.claudeLooks.forEach((L, i) => { L.forImg = k; L.added = Date.now() + i; saveLook(L); }); }
+// the Pro look grid gains a tile for each kept look
+function addProLookTile(L) {
+  const grid = $('#look-grid'); if (!grid || grid.querySelector('[data-look="' + CSS.escape(L.id) + '"]')) return;
+  const t = el('button', 'look mine'); t.type = 'button'; t.dataset.look = L.id; const cv = el('canvas'); cv.width = 168; cv.height = 112; lookCanvas[L.id] = cv;
+  const sp = el('span', null, L.name); sp.appendChild(el('em', null, L.tag)); t.append(cv, sp);
+  t.onclick = () => { if (P.look === L.id) return; P.look = L.id; P.lookAmt = LOOK_AMT0; P.lookMood = 0; syncAll(); invalidate(1); commit('Look: ' + L.name); };
+  grid.appendChild(t);
+}
+// the whole flow, without UI: measure, build, refine with Claude when there is one, keep, apply
+async function makeVibe(file, say) {
+  say = say || (() => {});
+  if (!S.cur || !S.cur.proxy) { say('Open a photo first.'); return null; }
+  let ref; try { ref = await statsOfBlob(file, 360); } catch (e) { say('That file could not be read as a picture.'); return null; }
+  const pr = S.cur.proxy, tgt = zoneStats(pr.px, pr.w, pr.h), d = lookTransfer(ref.st, tgt);
+  const n0 = vibeName(d);
+  const L = lookFromRecipe(d, 'my-' + uid(), n0, 'matched from a picture');
+  // the overall cast: the mean OKLab shift of the three tone zones becomes warmth and tint, so a warm still really warms a blue sky
+  { let da = 0, db = 0; for (let i = 0; i < 3; i++) { da += (ref.st.zones[i][0] - tgt.zones[i][0]) / 3; db += (ref.st.zones[i][1] - tgt.zones[i][1]) / 3; }
+    const t = Math.round(clamp(db / 0.04 * 30, -45, 45)), ti = Math.round(clamp(da / 0.04 * 12, -20, 20)); if (Math.abs(t) > 2) L.adj.temp = t; if (Math.abs(ti) > 2) L.adj.tint = ti; }
+  try { L.thumb = ref.canvas.toDataURL('image/jpeg', 0.7); } catch (e) {}
+  let by = 'page', err = null, applied = [];
+  if (S.sample) {
+    say('Claude is looking at the reference and your photo…');
+    try {
+      const refBlob = await blobOf(ref.canvas, 0.85), me = await renditionBlob(512);
+      const r = await claudeJSON('Image 1 is a reference picture whose colour and mood a person wants. Image 2 is their photo. The editor measured the reference and built a look from it: '
+        + JSON.stringify({ tone_curve: d.curve.rgb, split_tone_shadows: d.grade.sh, split_tone_highlights: d.grade.hi, saturation: d.saturation, grain: d.grain, vignette: d.vignette })
+        + '.\nRefine it so the photo really feels like the reference: give slider deltas added on top (small, each within about plus or minus 30; exposure within plus or minus 0.6). Sliders: ' + ADJ_DOC
+        + '.\nKeep skin natural. Name the look (2 or 3 words, evocative, about light and colour, no brand or film names, no quotes) and describe it in one short sentence.\nReply with only JSON: {"name":"...","description":"...","values":{"contrast":6,"temp":-4}}',
+        { images: [refBlob, me] });
+      const out = refineLook(L, r); applied = out.applied; by = 'claude';
+    } catch (e) { err = clMsg(e); }
+  }
+  LOOKS.push(L); await saveLook(L); addProLookTile(L);
+  cancelTweens(); P.look = L.id; P.lookAmt = LOOK_AMT0; P.lookMood = 0; syncAll(); invalidate(1); commit('Vibe: ' + L.name); shimmer();
+  if (SL) { buildCells(); const i = SL.looks.findIndex(x => x.id === L.id); if (i >= 0) { SL.pos = i; layoutStrip(); } }
+  thumbJobs.push({ kind: 'look', look: L.id }); schedule();
+  __last.vibe = { id: L.id, name: L.name, by, err, applied, recipe: d };
+  return { L, by, err, applied, refCanvas: ref.canvas };
+}
+function openVibe(file) {
+  if (!S.cur) return;
+  const go = async f => {
+    const b = el('div', 'refd'), msg = el('p', 'note', 'Measuring the picture…'), row = el('div', 'refrow'), cvHost = el('div', 'refimg');
+    const nm = el('input', 'tin'); nm.maxLength = 24; nm.placeholder = 'Name this look'; nm.id = 'vibe-name'; const desc = el('p', 'refdesc');
+    b.append(row, msg, nm, desc); row.append(cvHost, el('div', 'refarrow', '→'), el('div', 'refme', 'a look tile you keep, now on your photo'));
+    const ft = el('div', 'ft'), keep = el('button', 'btn pri', 'Keep'), drop = el('button', 'btn ln', 'Discard'); keep.type = drop.type = 'button'; keep.id = 'vibe-keep'; drop.id = 'vibe-drop'; keep.disabled = drop.disabled = true; ft.append(drop, keep);
+    openDialog('Match a vibe', b, ft);
+    const hi0 = S.cur.hi, r = await makeVibe(f, t => { msg.textContent = t; }); if (!r) return;
+    r.refCanvas.style.cssText = 'width:100%;height:auto;display:block;border-radius:4px'; cvHost.appendChild(r.refCanvas);
+    nm.value = r.L.name; desc.textContent = r.L.tag || ''; keep.disabled = drop.disabled = false;
+    msg.textContent = 'Tone, split tone, saturation, colour bands, grain and vignette were measured from the picture.' + (r.by === 'claude' ? ' Claude saw both pictures, refined ' + (r.applied.length ? r.applied.join(', ') : 'nothing') + ' and named it.' : r.err ? ' ' + r.err : S.sample ? '' : ' (Without Claude the look is measured only.)') + ' It is saved in this browser.';
+    const rename = () => { const v = nm.value.trim(); if (v && v !== r.L.name) { r.L.name = v.slice(0, 24); saveLook(r.L); if (SL) buildCells(); const t = document.querySelector('#look-grid [data-look="' + CSS.escape(r.L.id) + '"] span'); if (t) t.firstChild.textContent = r.L.name; } };
+    keep.onclick = () => { rename(); closeDialog(); toast('Kept: ' + r.L.name + ' (in Looks, under ' + MY_FAM + ')'); };
+    drop.onclick = async () => { goHist(hi0); await deleteLook(r.L.id); const t = document.querySelector('#look-grid [data-look="' + CSS.escape(r.L.id) + '"]'); if (t) t.remove(); if (SL) buildCells(); closeDialog(); };
+  };
+  if (file) go(file); else pickFile(go);
+}
+// drop a picture on the look strip (or the Pro look grid) to match its vibe
+function wireVibeDrop(host) {
+  if (!host) return;
+  host.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.items || []].some(i => i.kind === 'file')) { e.preventDefault(); e.stopPropagation(); host.classList.add('vdrop'); } });
+  host.addEventListener('dragleave', () => host.classList.remove('vdrop'));
+  host.addEventListener('drop', e => { host.classList.remove('vdrop'); const f = e.dataTransfer && [...e.dataTransfer.files].find(f => /^image\//.test(f.type)); if (!f) return; e.preventDefault(); e.stopPropagation(); openVibe(f); });
+}
+// ---- edit a set: five to ten photos made to sit together as one carousel ----------------------------------
+// The page balances each photo on its own (exposure, white balance, tones), puts the hero's look on all of them and
+// pulls their palette (warmth, colourfulness) towards the hero or towards the set's median. Claude, when present,
+// sees a numbered contact sheet and proposes the order, the cover and small per-photo touches; it is labelled as such.
+const SET_MAX = 10, SET_WK = 0.012;                       // 100 of temp ~ 1.2 log2 units of blue/red
+const warmOf = st => Math.log2(Math.max(1e-4, st.mean[2])) - Math.log2(Math.max(1e-4, st.mean[0]));
+const median = a => { const s = a.slice().sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; };
+const curP = img => img === S.cur ? P : img.P;
+const cloneV = v => typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
+// where a recipe really lands: mean luminance and warmth (r - b) of a small render, in 0..255 sRGB
+async function setMeasure(img, p) {
+  const c = await libCanvas(img, p, 96); if (!c) return [128, 0];
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let y = 0, w = 0, n = 0;
+  for (let k = 0; k < d.length; k += 4) { y += 0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2]; w += d[k] - d[k + 2]; n++; }
+  return [y / n, w / n];
+}
+function setMedoid(feats) {
+  let best = 0, bd = Infinity;
+  feats.forEach((f, i) => { let d = 0; feats.forEach(g => { d += Math.hypot(f[0] - g[0], f[1] - g[1], f[2] - g[2]); }); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+// the rule plan: a recipe per photo, an order and a cover. hero = null means "match to the set's median"
+async function setPlanRule(list, hero) {
+  const items = [];
+  for (const img of list) { const st = await libStats(img); if (st) items.push({ img, st, a: autoParams(st), warm: warmOf(st) }); }
+  if (items.length < 2) return null;
+  const feats = items.map(o => [o.st.p50 * 4, o.warm, o.st.chroma * 20]);
+  const H = hero ? items.find(o => o.img === hero) || items[0] : items[setMedoid(feats)], hp = curP(H.img);
+  // where each photo lands after its own balance, and the palette target
+  const afterWarm = (o, temp) => o.warm - temp * SET_WK;
+  const cAfter = (o, p) => o.st.chroma * (1 + ((p.vibrance || 0) + (p.saturation || 0)) / 200);
+  const tWarm = hero ? afterWarm(H, hp.temp) : median(items.map(o => afterWarm(o, o.a.temp)));
+  const tChroma = hero ? cAfter(H, hp) : median(items.map(o => cAfter(o, o.a)));
+  for (const o of items) {
+    const p = cloneP(curP(o.img));
+    if (o !== H) {
+      for (const k of DEVELOP_KEYS) p[k] = cloneV(hp[k]);
+      const off = k => hero ? hp[k] - H.a[k] : 0;      // a chosen hero carries its own edits; the median carries none
+      for (const k of ['exposure', 'temp', 'tint']) p[k] = clamp(Math.round((o.a[k] + off(k)) * 100) / 100, rangeOf(k)[0], rangeOf(k)[1]);
+      for (const k of ['whites', 'blacks', 'shadows', 'highlights']) p[k] = clamp(Math.round(o.a[k] + off(k)), rangeOf(k)[0], rangeOf(k)[1]);
+    } else if (!hero) Object.assign(p, o.a);           // in median mode the hero is balanced like the others
+    // palette: most of the remaining warmth gap, and colourfulness by vibrance
+    const gap = afterWarm(o, p.temp) - tWarm; p.temp = clamp(Math.round(p.temp + clamp(gap * 0.6 / SET_WK, -25, 25)), rangeOf('temp')[0], rangeOf('temp')[1]);
+    const f = tChroma / Math.max(1e-3, o.st.chroma); p.vibrance = clamp(Math.round(((f - 1) * 200 - (p.saturation || 0)) * 0.7 + (p.vibrance || 0) * 0.3), -40, 40);
+    if (o === H && hero) { p.temp = hp.temp; p.vibrance = hp.vibrance; }   // a chosen hero stays exactly as it is
+    o.p = p;
+  }
+  // close the loop: render each photo small, measure where it really lands, and walk exposure and warmth to the target
+  for (const o of items) o.m = await setMeasure(o.img, o.p);
+  const tY = hero ? H.m[0] : median(items.map(o => o.m[0])), tW = hero ? H.m[1] : median(items.map(o => o.m[1]));
+  for (const o of items) {
+    if (hero && o === H) continue;
+    let kT = 0.9;                                          // temp units per unit of (r - b), refined by the secant
+    for (let it = 0; it < 4; it++) {
+      const [y, w] = o.m, dEv = clamp(Math.log2(toLin(clamp(tY, 3, 252) / 255) / toLin(clamp(y, 3, 252) / 255)), -1.2, 1.2), dW = tW - w;
+      if (Math.abs(dEv) < 0.04 && Math.abs(dW) < 2) break;
+      const rgE = rangeOf('exposure'), rgT = rangeOf('temp'), t0 = o.p.temp;
+      o.p.exposure = clamp(Math.round((o.p.exposure + dEv * 0.85) * 100) / 100, Math.max(rgE[0], -2.5), Math.min(rgE[1], 2.5));
+      o.p.temp = clamp(Math.round(o.p.temp + clamp(dW * kT, -40, 40)), rgT[0], rgT[1]);
+      const m = await setMeasure(o.img, o.p);
+      if (o.p.temp !== t0 && Math.abs(m[1] - w) > 0.5) kT = clamp((o.p.temp - t0) / (m[1] - w), 0.2, 4);
+      o.m = m;
+    }
+  }
+  // order: by capture time when every photo has one, else light to dark like a day; the cover leads
+  const tech = []; for (const o of items) tech.push(await sharpExpo(o.img));
+  const smax = Math.max(1e-6, ...tech.map(t => t.sharp)); items.forEach((o, i) => { o.tech = 0.5 * tech[i].sharp / smax + 0.5 * tech[i].expo; });
+  const timed = items.every(o => o.img.exif && o.img.exif.taken);
+  const cover = hero ? H : items.reduce((b, o) => o.tech > b.tech ? o : b, items[0]);
+  const rest = items.filter(o => o !== cover).sort((x, y) => timed ? String(x.img.exif.taken).localeCompare(String(y.img.exif.taken)) : y.st.p50 - x.st.p50);
+  return { items: [cover].concat(rest), hero: H.img, cover: cover.img, mode: hero ? 'hero' : 'median', by: 'page', why: timed ? 'by time taken' : 'light to dark' };
+}
+// a numbered contact sheet: one image, whatever Claude's image count
+async function setSheet(items) {
+  const n = items.length, cols = n <= 4 ? 2 : n <= 9 ? 3 : 4, rows = Math.ceil(n / cols), cw = 300, ch = 220, c = document.createElement('canvas'); c.width = cols * cw; c.height = rows * ch;
+  const x = c.getContext('2d'); x.fillStyle = '#111'; x.fillRect(0, 0, c.width, c.height);
+  for (let i = 0; i < n; i++) {
+    const o = items[i], cv = o.after || await libCanvas(o.img, o.p, 300); if (!cv) continue;
+    const s = Math.min((cw - 12) / cv.width, (ch - 12) / cv.height), w = cv.width * s, h = cv.height * s, X = (i % cols) * cw + (cw - w) / 2, Y = Math.floor(i / cols) * ch + (ch - h) / 2;
+    x.drawImage(cv, X, Y, w, h); x.fillStyle = 'rgba(0,0,0,.7)'; x.fillRect(X, Y, 34, 30); x.fillStyle = '#fff'; x.font = 'bold 20px sans-serif'; x.fillText(String(i + 1), X + 8, Y + 22);
+  }
+  return blobOf(c, 0.85);
+}
+// Claude: order, cover and small touches, validated and capped
+async function setPlanClaude(plan) {
+  const n = plan.items.length, sheet = await setSheet(plan.items);
+  const r = await claudeJSON('The contact sheet shows ' + n + ' photos, numbered 1 to ' + n + ', that will be posted together as one swipeable carousel. The page has already balanced them to sit together (same look, matched exposure, white balance and colour). '
+    + 'As a photo editor: choose the cover (the strongest opening image), the order that tells the best story, and any small corrections a photo still needs to match the others. '
+    + 'Reply with only JSON: {"title": "2 to 4 words", "cover": 1, "order": [1, 2, ...], "notes": [{"n": 1, "note": "at most 10 words"}], "per": [{"n": 1, "values": {"exposure": 0.1, "temp": -3}}]}. '
+    + 'values are small changes on top of what is there (exposure within 0.5, others within 15) using these names only: exposure, contrast, highlights, shadows, whites, blacks, temp, tint, vibrance, saturation, clarity, dehaze. Leave a photo out of per if it needs nothing.', { images: [sheet] });
+  if (!r || typeof r !== 'object') throw { code: 'invalid_json' };
+  const idx = v => { const k = Math.round(Number(v)); return k >= 1 && k <= n ? k - 1 : -1; };
+  const applied = [];
+  if (Array.isArray(r.per)) for (const e of r.per) {
+    const i = idx(e && e.n); if (i < 0 || !e.values || typeof e.values !== 'object') continue; const p = plan.items[i].p;
+    for (const k of ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temp', 'tint', 'vibrance', 'saturation', 'clarity', 'dehaze']) {
+      if (!(k in e.values)) continue; const v = Number(e.values[k]); if (!Number.isFinite(v)) continue; const rg = rangeOf(k), cap = k === 'exposure' ? 0.5 : 15;
+      p[k] = clamp(Math.round((p[k] + clamp(v, -cap, cap)) * 100) / 100, rg[0], rg[1]); applied.push((i + 1) + ':' + k);
+    }
+  }
+  const notes = {}; if (Array.isArray(r.notes)) for (const e of r.notes) { const i = idx(e && e.n); if (i >= 0 && typeof e.note === 'string') notes[i] = e.note.replace(/\s+/g, ' ').trim().slice(0, 80); }
+  plan.items.forEach((o, i) => { o.note = notes[i] || ''; });
+  const seen = new Set(), ord = []; if (Array.isArray(r.order)) for (const v of r.order) { const i = idx(v); if (i >= 0 && !seen.has(i)) { seen.add(i); ord.push(i); } }
+  for (let i = 0; i < n; i++) if (!seen.has(i)) ord.push(i);
+  const c = idx(r.cover); if (c >= 0) { ord.splice(ord.indexOf(c), 1); ord.unshift(c); }
+  plan.items = ord.map(i => plan.items[i]); plan.cover = plan.items[0].img; plan.by = 'claude';
+  plan.title = typeof r.title === 'string' ? r.title.replace(/\s+/g, ' ').trim().slice(0, 40) : ''; plan.applied = applied; plan.why = 'Claude’s order';
+  return plan;
+}
+function setAccept(plan, which) {
+  let n = 0;
+  for (const o of plan.items) { if (which && !which.has(o)) continue; libQuick([o.img], t => { for (const k of DEVELOP_KEYS) t[k] = cloneV(o.p[k]); }, 'Edited as a set'); n++; }
+  return n;
+}
+async function setExport(plan, which, host) {
+  const files = [], list = plan.items.filter(o => !which || which.has(o));
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i], t = curP(o.img), keep = {}; for (const k of DEVELOP_KEYS) keep[k] = cloneV(t[k]);
+    let r = null;
+    try { r = await withPhoto(o.img, () => { const q = curP(o.img); for (const k of DEVELOP_KEYS) q[k] = cloneV(o.p[k]); return renderExport({ target: 'post', fmt: 'jpg', q: 90, sharp: 1 }); }); }
+    finally { const q = curP(o.img); for (const k of DEVELOP_KEYS) q[k] = keep[k]; invalidate(0); }
+    if (!r) continue; const base = o.img.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'photo';
+    files.push({ name: String(i + 1).padStart(2, '0') + '-' + base + '.jpg', data: new Uint8Array(await r.blob.arrayBuffer()), w: r.w, h: r.h });
+  }
+  const zip = makeZip(files); __last.setZip = { name: APP_SLUG + '-carousel-' + files.length + '.zip', size: zip.size, files: files.map(f => f.name), dims: files.map(f => f.w + 'x' + f.h) };
+  return deliver(zip, __last.setZip.name, host);
+}
+// the dialog: pick a reference, see every slide before and after, keep what works
+async function openSet(list) {
+  list = list.slice(0, SET_MAX); if (list.length < 2) { toast('Select 2 to 10 photos'); return; }
+  const b = el('div', 'setd'), msg = el('span', 'msg'), head = el('div', 'set-h'), car = el('div', 'set-car'); car.id = 'set-car';
+  let hero = null, plan = null, use = new Set(), gen = 0;
+  const pick = el('div', 'lrefs set-refs');
+  const refBtn = (label, img) => { const x = el('button', 'lref' + (img === hero ? ' on' : '')); x.type = 'button'; x.title = label; x.setAttribute('aria-label', 'Match to ' + label);
+    if (img) { const im = el('img'); im.alt = ''; im.src = img.lib.url || (img.lib.url = URL.createObjectURL(img.lib.thumb || img.lib.thumb0)); x.appendChild(im); } else { x.classList.add('med'); x.textContent = 'Set median'; x.id = 'set-median'; }
+    x.onclick = () => { hero = img; pick.querySelectorAll('.lref').forEach(e => e.classList.toggle('on', e === x)); build(); }; return x; };
+  pick.appendChild(refBtn('Set median', null)); list.forEach(img => pick.appendChild(refBtn(img.name, img)));
+  head.append(el('p', 'note', 'Every photo is balanced on its own, then given the same look and pulled towards one palette. Match to:'), pick);
+  const say = el('p', 'note set-say'); say.hidden = true;
+  b.append(head, car, say);
+  const ft = el('div', 'ft'), ask = el('button', 'btn', 'Ask Claude for order and cover'), ex = el('button', 'btn', 'Export carousel'), go = el('button', 'btn pri', 'Accept');
+  ask.type = ex.type = go.type = 'button'; ask.id = 'set-claude'; ex.id = 'set-export'; go.id = 'set-accept'; ask.hidden = !S.sample;
+  ft.append(msg, ask, ex, go);
+  openDialog('Edit ' + list.length + ' photos as a set', b, ft); dlgEl.querySelector('.box').classList.add('wide2');
+  const count = () => { go.textContent = use.size === (plan ? plan.items.length : 0) ? 'Accept all' : 'Accept ' + use.size; go.disabled = !use.size; ex.disabled = !use.size; };
+  async function slides() {
+    const g = gen; car.textContent = '';
+    plan.items.forEach((o, i) => {
+      const s = el('div', 'set-s' + (use.has(o) ? '' : ' off')), fr = el('div', 'set-fr'), cv = el('canvas'), tag = el('span', 'set-tag', i === 0 ? 'Cover' : String(i + 1));
+      fr.append(cv, tag); s.appendChild(fr);
+      const bar = el('div', 'set-bar'), cb = el('label', 'set-use'), inp = el('input'); inp.type = 'checkbox'; inp.checked = use.has(o); inp.setAttribute('aria-label', 'Use the set edit on ' + o.img.name);
+      inp.onchange = () => { inp.checked ? use.add(o) : use.delete(o); s.classList.toggle('off', !inp.checked); count(); }; cb.append(inp, el('span', null, 'Use'));
+      const bf = el('button', 'chip set-bf', 'Before'); bf.type = 'button'; bf.setAttribute('aria-pressed', 'false');
+      const show = on => { const c = on ? o.before : o.after; if (!c) return; cv.width = c.width; cv.height = c.height; cv.getContext('2d').drawImage(c, 0, 0); bf.setAttribute('aria-pressed', on ? 'true' : 'false'); bf.classList.toggle('on', on); s.classList.toggle('before', on); };
+      bf.onclick = () => show(bf.getAttribute('aria-pressed') !== 'true');
+      const mv = (d, ic, lab) => { const m = ibtn(ic, lab, () => { const j = i + d; if (j < 0 || j >= plan.items.length) return; plan.items.splice(i, 1); plan.items.splice(j, 0, o); plan.cover = plan.items[0].img; slides(); }); m.disabled = (i + d < 0 || i + d >= plan.items.length); return m; };
+      bar.append(cb, bf, mv(-1, 'back', 'Move earlier'), mv(1, 'fwd', 'Move later'));
+      s.append(bar, el('span', 'set-nm', o.img.name));
+      if (o.note) s.appendChild(el('span', 'set-note', o.note));
+      o.show = show; car.appendChild(s);
+    });
+    for (const o of plan.items) { if (g !== gen) return; if (!o.after) o.after = await libCanvas(o.img, o.p, 420); if (!o.before) o.before = await libCanvas(o.img, curP(o.img), 420); if (g !== gen) return; o.show && o.show(false); await new Promise(r => setTimeout(r, 0)); }
+  }
+  async function build() {
+    const g = ++gen; msg.textContent = 'Balancing ' + list.length + ' photos…'; say.hidden = true;
+    plan = await setPlanRule(list, hero); if (g !== gen || !dlgEl) return;
+    if (!plan) { msg.textContent = 'These photos could not be measured.'; return; }
+    use = new Set(plan.items); count(); __last.set = { by: 'page', mode: plan.mode, hero: plan.hero.name, cover: plan.cover.name, order: plan.items.map(o => o.img.name) };
+    msg.textContent = (plan.mode === 'hero' ? 'Matched to ' + plan.hero.name : 'Matched to the set’s median (' + plan.hero.name + ' leads the look)') + ', ordered ' + plan.why + '.';
+    await slides();
+  }
+  ask.onclick = async () => {
+    if (!plan) return; ask.disabled = true; const g = gen; msg.textContent = 'Sending one 900 px contact sheet to Claude. The originals stay on this device…';
+    try { await setPlanClaude(plan); if (g !== gen) return; plan.items.forEach(o => { o.after = null; }); use = new Set(plan.items); count();
+      say.hidden = false; say.textContent = 'Claude’s opinion' + (plan.title ? ', “' + plan.title + '”' : '') + ': cover ' + plan.cover.name + ', order as shown' + (plan.applied.length ? ', with ' + plan.applied.length + ' small corrections.' : '.') + ' Move slides or untick any you disagree with.';
+      msg.textContent = ''; __last.set = { by: 'claude', mode: plan.mode, hero: plan.hero.name, cover: plan.cover.name, order: plan.items.map(o => o.img.name), applied: plan.applied, title: plan.title };
+      await slides(); }
+    catch (e) { msg.textContent = clMsg(e) + ' The page’s own plan stays.'; }
+    ask.disabled = false;
+  };
+  go.onclick = () => { const n = setAccept(plan, use); closeDialog(); renderLibrary(); toast('Edited ' + n + (n === 1 ? ' photo' : ' photos') + ' as a set. Undo is in each photo’s history.', 3000); };
+  ex.onclick = async () => { ex.disabled = go.disabled = true; msg.textContent = 'Rendering ' + use.size + ' slides at 1080 × 1350…'; msg.textContent = await setExport(plan, use, b); ex.disabled = go.disabled = false; };
+  await build();
+}
+// ============================================================================
+// Templates for posting: a story of 2 to 4 photos, and a panorama carousel
+// (one wide photo cut into 3 to 10 slides that line up when swiped).
+// Everything is rendered through the full pipeline, then laid out here.
+// ============================================================================
+const STORY = { W: 1080, H: 1920 };
+const STORY_PAPERS = [['#f4f1ea', 'Paper'], ['#0d0d0d', 'Black'], ['#ffffff', 'White'], ['#d9cfc0', 'Sand']];
+// cells in a 1080x1920 frame for n photos, with a margin m and gap g
+function storyCells(n, style, m, g) {
+  const W = STORY.W, H = STORY.H, iw = W - 2 * m, ih = H - 2 * m;
+  if (style === 'film') { const ch = (ih - g * (n - 1)) / n; return Array.from({ length: n }, (_, i) => [m, m + i * (ch + g), iw, ch]); }
+  if (n === 2) { const ch = (ih - g) / 2; return [[m, m, iw, ch], [m, m + ch + g, iw, ch]]; }
+  if (n === 3) { const top = ih * 0.56, bh = ih - top - g, bw = (iw - g) / 2; return [[m, m, iw, top], [m, m + top + g, bw, bh], [m + bw + g, m + top + g, bw, bh]]; }
+  const cw = (iw - g) / 2, ch = (ih - g) / 2; return [[m, m, cw, ch], [m + cw + g, m, cw, ch], [m, m + ch + g, cw, ch], [m + cw + g, m + ch + g, cw, ch]];
+}
+function drawCover(x, img, cx, cy, cw, ch, r) {
+  const s = Math.max(cw / img.width, ch / img.height), w = img.width * s, h = img.height * s;
+  x.save(); x.beginPath(); rrect(x, cx, cy, cw, ch, r || 0); x.clip(); x.drawImage(img, cx + (cw - w) / 2, cy + (ch - h) / 2, w, h); x.restore();
+}
+async function renderPhotoCanvas(img, long) {
+  return withPhoto(img, async () => { const [ow, oh] = outSize(img, P.geo), full = Math.max(ow, oh), l = Math.min(long, full), s = l / full; return renderCanvas(P, Math.max(8, Math.round(ow * s)), Math.max(8, Math.round(oh * s)), s, 1); });
+}
+async function composeStory(canvases, o) {
+  const cv = document.createElement('canvas'); cv.width = STORY.W; cv.height = STORY.H; const x = cv.getContext('2d');
+  x.fillStyle = o.paper; x.fillRect(0, 0, cv.width, cv.height);
+  const cells = storyCells(canvases.length, o.style, o.margin, o.gap);
+  cells.forEach((c, i) => drawCover(x, canvases[i], c[0], c[1], c[2], c[3], o.round ? 18 : 0));
+  if (o.caption) { await loadFonts({ text: [{ font: 'serif' }] }); x.fillStyle = o.paper === '#0d0d0d' ? '#efefef' : '#1d1d1d'; x.font = 'italic 46px "Playfair Display", Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(o.caption.slice(0, 60), STORY.W / 2, STORY.H - o.margin / 2); }
+  return cv;
+}
+function storyPool() { // your photos first, newest library photos next; the sample only if there is nothing else
+  const pool = []; const add = i => { if (i && i.kind === 'user' && pool.indexOf(i) < 0) pool.push(i); }; add(S.cur); S.imgs.forEach(add); S.lib.slice().sort((a, b) => ((b.lib && b.lib.added) || 0) - ((a.lib && a.lib.added) || 0)).forEach(add);
+  if (pool.length < 2) S.imgs.filter(i => i.kind === 'sample' || i.kind === 'demo').forEach(i => { if (pool.indexOf(i) < 0) pool.push(i); }); return pool; }
+async function openStory(preset) {
+  const pool = storyPool(); let chosen = (preset && preset.length ? preset : pool).slice(0, 4); if (chosen.length < 2) chosen = pool.slice(0, Math.min(4, pool.length));
+  if (chosen.length < 2) { toast('A story needs at least two photos. Open or import another.'); return; }
+  const o = { style: 'grid', paper: STORY_PAPERS[0][0], margin: 64, gap: 24, round: false, caption: '' };
+  const b = el('div', 'story'), prev = el('canvas'); prev.id = 'story-prev'; prev.width = 270; prev.height = 480;
+  const side = el('div', 'story-side'), pick = el('div', 'story-pick'), msg = el('span', 'msg');
+  const row = (label, c) => { const r = el('div', 'frow sm'); r.append(el('span', null, label), c); side.appendChild(r); return r; };
+  side.appendChild(el('p', 'note', 'Tap photos to choose 2 to 4. They are laid out on a 1080 × 1920 story.'));
+  side.appendChild(pick);
+  pool.slice(0, 16).forEach(img => { const t = el('button', 'lref' + (chosen.indexOf(img) >= 0 ? ' on' : '')); t.type = 'button'; t.title = img.name; const c = el('canvas'); c.width = 84; c.height = 60; const src = img.thumb && img.thumb.width ? img.thumb : null; if (src) drawCover(c.getContext('2d'), src, 0, 0, 84, 60); else if (img.lib && (img.lib.thumb || img.lib.thumb0)) createImageBitmap(img.lib.thumb || img.lib.thumb0).then(bm => drawCover(c.getContext('2d'), bm, 0, 0, 84, 60)); t.appendChild(c);
+    t.onclick = () => { const k = chosen.indexOf(img); if (k >= 0) { if (chosen.length > 2) chosen.splice(k, 1); } else if (chosen.length < 4) chosen.push(img); else { chosen.shift(); chosen.push(img); } pick.querySelectorAll('.lref').forEach((q, j) => q.classList.toggle('on', chosen.indexOf(pool[j]) >= 0)); redraw(); }; pick.appendChild(t); });
+  row('Layout', seg([['grid', 'Grid'], ['film', 'Strip']], () => o.style, v => { o.style = v; redraw(); }));
+  const pp = el('div', 'srow pro'); STORY_PAPERS.forEach(([c, n]) => { const s = el('button', 'sw'); s.type = 'button'; s.style.background = c; s.title = n; s.setAttribute('aria-label', 'Paper ' + n); s.onclick = () => { o.paper = c; pp.querySelectorAll('.sw').forEach(q => q.classList.toggle('on', q === s)); redraw(); }; if (c === o.paper) s.classList.add('on'); pp.appendChild(s); }); row('Paper', pp);
+  row('Margin', seg([[24, 'Thin'], [64, 'Gallery'], [120, 'Wide']], () => o.margin, v => { o.margin = v; o.gap = Math.round(v * 0.38); redraw(); }));
+  row('Corners', seg([[false, 'Square'], [true, 'Rounded']], () => o.round, v => { o.round = v; redraw(); }));
+  const cap = el('input', 'tin'); cap.placeholder = 'A line under the photos (optional)'; cap.maxLength = 60; cap.oninput = () => { o.caption = cap.value; redraw(); }; cap.onkeydown = e => e.stopPropagation(); row('Caption', cap);
+  b.append(prev, side);
+  const ft = el('div', 'ft'), go = el('button', 'btn pri', 'Export story'); go.type = 'button'; go.id = 'story-go'; ft.append(msg, go);
+  openDialog('Story', b, ft); dlgEl.querySelector('.box').classList.add('wide2');
+  const cache = new Map(); let seq = 0;
+  async function canvasesFor(long) { const out = []; for (const img of chosen) { const k = img.id + ':' + long; if (!cache.has(k)) cache.set(k, await renderPhotoCanvas(img, long)); out.push(cache.get(k)); } return out; }
+  async function redraw() {
+    const my = ++seq; msg.textContent = 'Laying out…';
+    const cs = await canvasesFor(720); if (my !== seq || cs.some(c => !c)) return;
+    const cv = await composeStory(cs, o); const x = prev.getContext('2d'); x.clearRect(0, 0, prev.width, prev.height); x.drawImage(cv, 0, 0, prev.width, prev.height); msg.textContent = chosen.length + ' photos';
+  }
+  go.onclick = async () => {
+    go.disabled = true; msg.textContent = 'Rendering at full quality…'; await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+    const cs = await canvasesFor(1920); const cv = await composeStory(cs, o); const blob = await canvasBlob(cv, 'image/jpeg', 0.92);
+    __last.story = { w: cv.width, h: cv.height, n: chosen.length, size: blob.size };
+    msg.textContent = await deliver(blob, APP_SLUG + '-story.jpg', b); go.disabled = false;
+  };
+  redraw();
+}
+// panorama carousel: one photo, cut into N slides of 4:5 (or 1:1) that join seamlessly
+function carouselSlices(src, n, aspect) {
+  const sh = aspect === '1:1' ? 1080 : 1350, sw = 1080, W = sw * n, s = Math.max(W / src.width, sh / src.height), dw = src.width * s, dh = src.height * s, ox = (W - dw) / 2, oy = (sh - dh) / 2, out = [];
+  for (let i = 0; i < n; i++) { const c = document.createElement('canvas'); c.width = sw; c.height = sh; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, ox - i * sw, oy, dw, dh); out.push(c); }
+  return out;
+}
+async function openCarousel() {
+  if (!S.cur) return; const [ow, oh] = outSize(S.cur, P.geo);
+  const o = { n: clamp(Math.round(ow / oh * 1.25), 3, 10), aspect: '4:5' };
+  const b = el('div', 'carousel'), strip = el('div', 'car-strip'); strip.id = 'car-strip';
+  const msg = el('span', 'msg'), side = el('div');
+  const row = (label, c) => { const r = el('div', 'frow sm'); r.append(el('span', null, label), c); side.appendChild(r); return r; };
+  const nr = el('div', 'car-n'); const nv = el('span', 'num'); const minus = ibtn('minus', 'Fewer slides', () => { o.n = Math.max(3, o.n - 1); redraw(); }), plus = ibtn('plus', 'More slides', () => { o.n = Math.min(10, o.n + 1); redraw(); }); nr.append(minus, nv, plus); row('Slides', nr);
+  row('Format', seg([['4:5', '4:5 portrait'], ['1:1', 'Square']], () => o.aspect, v => { o.aspect = v; redraw(); }));
+  side.appendChild(el('p', 'note', 'Swiping through the slides pans across the whole picture. Exported as a zip of numbered 1080 px JPEGs.'));
+  b.append(strip, side);
+  const ft = el('div', 'ft'), go = el('button', 'btn pri', 'Export slides'); go.type = 'button'; go.id = 'car-go'; ft.append(msg, go);
+  openDialog('Panorama carousel', b, ft); dlgEl.querySelector('.box').classList.add('wide2');
+  let src = null;
+  async function redraw() {
+    nv.textContent = String(o.n); if (!src) { msg.textContent = 'Rendering…'; src = await renderPhotoCanvas(S.cur, 2400); }
+    const sl = carouselSlices(src, o.n, o.aspect); strip.textContent = '';
+    sl.forEach((c, i) => { const w = el('div', 'car-s'); const pv = el('canvas'); pv.width = 108; pv.height = Math.round(108 * c.height / c.width); pv.getContext('2d').drawImage(c, 0, 0, pv.width, pv.height); w.append(pv, el('span', 'num', String(i + 1))); w.style.animationDelay = (i * 30) + 'ms'; strip.appendChild(w); });
+    msg.textContent = o.n + ' slides, 1080 × ' + (o.aspect === '1:1' ? 1080 : 1350);
+  }
+  go.onclick = async () => {
+    go.disabled = true; msg.textContent = 'Rendering…'; const big = await renderPhotoCanvas(S.cur, Math.min(E.maxTex || 4096, 1080 * o.n));
+    const sl = carouselSlices(big, o.n, o.aspect), files = [];
+    for (let i = 0; i < sl.length; i++) { const bl = await canvasBlob(sl[i], 'image/jpeg', 0.92); files.push({ name: fileBase() + '-' + String(i + 1).padStart(2, '0') + '.jpg', data: new Uint8Array(await bl.arrayBuffer()) }); }
+    const zip = makeZip(files); __last.carousel = { n: files.length, w: sl[0].width, h: sl[0].height, size: zip.size, names: files.map(f => f.name) };
+    msg.textContent = await deliver(zip, fileBase() + '-carousel.zip', b); go.disabled = false;
+  };
+  redraw();
+}
+// ---- Pro: link a folder ------------------------------------------------------------------------------------------
+// Live: a folder handle (showDirectoryPicker) kept in IndexedDB, permission asked again after a reload, Rescan, and
+// optional sidecar files next to the photos. Snapshot: a folder chosen with <input webkitdirectory> or dropped; this view
+// cannot keep a live link to it, so it says so and offers Re-link. Either way: list first, thumbnails in a queue,
+// originals decoded only when a photo is opened; thousands of files without freezing; RAW listed as unsupported.
+const FOLD = { roots: [], files: new Map(), handles: new Map(), q: [], pumping: false, sideT: new Map() };
+const IMG_EXT = /\.(jpe?g|png|webp|gif|bmp|avif)$/i, RAW_EXT = RAW_RX, SIDE_EXT = '.' + APP_SLUG + '.json', OLD_SIDES = ['.brightloom.json', '.lumens.json'];   // sidecars written under the old names are still read
+const fkey = (root, path) => root + '/' + path;
+// what this view can do: the live link needs showDirectoryPicker and a top-level (or permitted) frame
+function folderSupport() {
+  const live = typeof window.showDirectoryPicker === 'function', framed = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+  const inp = document.createElement('input'), dir = 'webkitdirectory' in inp, drop = typeof DataTransferItem !== 'undefined' && 'webkitGetAsEntry' in DataTransferItem.prototype;
+  const r = { live, framed, fallback: dir, drop, path: live && !framed ? 'live' : live ? 'live, if this frame allows it (else the fallback)' : dir ? 'fallback (choose again to refresh)' : 'none' };
+  __last.folderSupport = r; return r;
+}
+// ---- listing ----------------------------------------------------------------------------------------------------
+const yieldNow = () => new Promise(r => setTimeout(r, 0));
+async function listHandle(dir, prefix, out, st) {
+  for await (const h of dir.values()) {
+    const path = prefix ? prefix + '/' + h.name : h.name;
+    if (h.kind === 'directory') { if (!h.name.startsWith('.')) await listHandle(h, path, out, st); continue; }
+    out.push({ path, name: h.name, h }); if (++st.n % 200 === 0) { st.tick && st.tick(st.n); await yieldNow(); }
+  }
+  return out;
+}
+async function listEntries(entry, prefix, out, st) {   // a dropped folder: FileSystemDirectoryEntry, read in batches
+  if (entry.isFile) { const f = await new Promise((res, rej) => entry.file(res, rej)).catch(() => null); if (f) { out.push({ path: prefix ? prefix + '/' + entry.name : entry.name, name: entry.name, file: f }); if (++st.n % 200 === 0) { st.tick && st.tick(st.n); await yieldNow(); } } return out; }
+  if (!entry.isDirectory || entry.name.startsWith('.')) return out;
+  const rd = entry.createReader(), path = prefix == null ? '' : prefix ? prefix + '/' + entry.name : entry.name;
+  for (;;) { const batch = await new Promise((res, rej) => rd.readEntries(res, rej)).catch(() => []); if (!batch.length) break; for (const e of batch) await listEntries(e, path, out, st); }
+  return out;
+}
+// ---- a root and its records --------------------------------------------------------------------------------------
+function folderTree(paths) {
+  const root = { name: '', path: '', n: 0, kids: new Map() };
+  for (const p of paths) { const parts = p.split('/'); parts.pop(); let node = root; root.n++;
+    for (let i = 0; i < parts.length; i++) { const sub = parts.slice(0, i + 1).join('/'); if (!node.kids.has(parts[i])) node.kids.set(parts[i], { name: parts[i], path: sub, n: 0, kids: new Map() }); node = node.kids.get(parts[i]); node.n++; } }
+  return root;
+}
+async function syncRoot(root, list, o) {
+  o = o || {}; const T = performance.now(), byPath = new Map(), seen = new Set(), imgs = [], raw = [], side = new Map(); let skipped = 0;
+  for (const img of S.lib) if (img.lib.fsrc && img.lib.fsrc.root === root.id) byPath.set(img.lib.fsrc.path, img);
+  for (const e of list) { if (e.name.endsWith(SIDE_EXT)) side.set(e.path.slice(0, -SIDE_EXT.length), e); else if (OLD_SIDES.some(x => e.name.endsWith(x))) { const x = OLD_SIDES.find(x => e.name.endsWith(x)), k = e.path.slice(0, -x.length); if (!side.has(k)) side.set(k, e); } else if (IMG_EXT.test(e.name)) imgs.push(e); else if (RAW_EXT.test(e.name)) { raw.push(e.path); imgs.push(e); } else skipped++; }
+  // a camera shooting RAW + JPEG writes two files per photo: show the RAW, and keep the JPEG twin only if it was already in the library
+  let twins = 0; if (raw.length) { const rawBase = new Set(raw.map(p => p.replace(/\.[^./]+$/, '').toLowerCase()));
+    for (let i = imgs.length - 1; i >= 0; i--) { const e = imgs[i]; if (/\.jpe?g$/i.test(e.name) && rawBase.has(e.path.replace(/\.[^./]+$/, '').toLowerCase()) && !byPath.has(e.path)) { imgs.splice(i, 1); twins++; } } }
+  let added = 0, k = 0;
+  for (const e of imgs) {
+    seen.add(e.path); if (e.file) FOLD.files.set(fkey(root.id, e.path), e.file); if (e.h) FOLD.handles.set(fkey(root.id, e.path), e.h);
+    let img = byPath.get(e.path);
+    if (!img) {
+      img = makeImage({ name: e.name.replace(/\.[^.]+$/, '').slice(0, 80), kind: 'user', w: 1500, h: 1000 }); img.dbid = uid();
+      img.lib = libMeta({ fsrc: { root: root.id, path: e.path }, blob: null, pending: true, added: Date.now() - k }); img.hist = [{ label: 'From folder ' + root.name, P: cloneP(img.P), t: Date.now() }]; img.hi = 0;
+      if (side.has(e.path)) img.lib.sidecar = side.get(e.path);
+      S.lib.push(img); added++; FOLD.q.push(img);
+    } else { if (img.lib.missing) { img.lib.missing = false; libTile(img); } if (!img.lib.thumb0) FOLD.q.push(img); }
+    if (++k % 400 === 0) await yieldNow();
+  }
+  let missing = 0; for (const [p, img] of byPath) if (!seen.has(p)) { img.lib.missing = true; missing++; }
+  Object.assign(root, { count: imgs.length, raw: [], rawN: raw.length, twins, skipped, missing, tree: folderTree(imgs.map(e => e.path)), scanned: Date.now() });
+  saveRoot(root); renderLibrary(); folderPump(); syncFolders();
+  __last.folderScan = { root: root.name, mode: root.mode, images: imgs.length, added, raw: raw.length, twins, skipped, missing, sidecars: side.size, ms: Math.round(performance.now() - T) };
+  return __last.folderScan;
+}
+function saveRoot(root) {
+  const rec = { id: root.id, name: root.name, mode: root.mode, created: root.created, count: root.count, rawN: root.rawN, twins: root.twins || 0, skipped: root.skipped, missing: root.missing, scanned: root.scanned, sidecars: !!root.sidecars };
+  dbPut('folders', rec);
+  // the handle in a record of its own: if this browser cannot store it, the folder is still listed, as a snapshot
+  if (root.handle && LIB.db) libTx('folders', 'readwrite', st => st.put({ id: root.id + ':h', handle: root.handle })).then(() => { root.kept = true; }, () => { root.kept = false; syncFolders(); });
+}
+function newRoot(name, mode, handle) { const r = { id: 'f' + uid(), name: String(name || 'Folder').slice(0, 60), mode, handle: handle || null, created: Date.now(), count: 0, rawN: 0, skipped: 0, missing: 0, tree: null, sidecars: false }; FOLD.roots.push(r); return r; }
+// ---- the three ways in -------------------------------------------------------------------------------------------
+async function addFolder() {
+  const sup = folderSupport();
+  if (sup.live) {
+    try { const h = await window.showDirectoryPicker({ id: STORE_SLUG, mode: 'read' }); return linkHandle(h); }
+    catch (e) { if (e && e.name === 'AbortError') return null; __last.folderLiveError = e && (e.name || String(e)); }   // a frame that may not show pickers: fall back
+  }
+  if (sup.fallback) return pickFolderInput();
+  toast('This browser cannot open a folder here. Select the photos instead.'); return null;
+}
+async function linkHandle(h, existing) {
+  const root = existing || newRoot(h.name, 'live', h); root.handle = h; root.mode = 'live'; root.perm = 'granted';
+  busyFolder(root, 'Listing ' + root.name + '…'); const st = { n: 0, tick: n => busyFolder(root, 'Listing ' + root.name + '… ' + n + ' files') };
+  const list = await listHandle(h, '', [], st); busyFolder(root, null); return syncRoot(root, list);
+}
+function pickFolderInput(relink) {
+  return new Promise(res => {
+    const inp = el('input'); inp.type = 'file'; inp.multiple = true; inp.setAttribute('webkitdirectory', ''); inp.hidden = true; inp.id = 'folder-input'; appEl.appendChild(inp);
+    inp.onchange = async () => { const files = [...inp.files]; inp.remove(); if (!files.length) { res(null); return; } res(await linkFiles(files, relink)); };
+    inp.addEventListener('cancel', () => { inp.remove(); res(null); }); inp.click();
+  });
+}
+async function linkFiles(files, relink) {
+  const top = (files[0].webkitRelativePath || files[0].name).split('/')[0] || 'Folder';
+  const root = relink || FOLD.roots.find(r => r.mode === 'snapshot' && r.name === top) || newRoot(top, 'snapshot'); root.mode = 'snapshot';
+  const list = []; for (let i = 0; i < files.length; i++) { const f = files[i], rp = f.webkitRelativePath || f.name, path = rp.split('/').slice(1).join('/') || f.name; list.push({ path, name: f.name, file: f }); if (i % 2000 === 1999) await yieldNow(); }
+  return syncRoot(root, list);
+}
+async function linkDropped(entries) {
+  const out = []; for (const en of entries) {
+    const root = FOLD.roots.find(r => r.mode === 'snapshot' && r.name === en.name) || newRoot(en.name, 'snapshot'); root.mode = 'snapshot';
+    busyFolder(root, 'Listing ' + root.name + '…'); const list = await listEntries(en, null, [], { n: 0 }); busyFolder(root, null); out.push(await syncRoot(root, list));
+  }
+  return out;
+}
+async function rescanRoot(root) {
+  if (root.mode !== 'live' || !root.handle) { pickFolderInput(root); return null; }
+  if (!(await ensurePerm(root, 'read'))) return null; return linkHandle(root.handle, root);
+}
+async function ensurePerm(root, mode, quiet) {   // quiet: only look (a background job has no click to ask with)
+  const h = root.handle; if (!h || !h.queryPermission) return false;
+  try { let p = await h.queryPermission({ mode }); if (p !== 'granted' && !quiet) p = await h.requestPermission({ mode }); root.perm = p; syncFolders(); return p === 'granted'; } catch (e) { root.perm = 'denied'; syncFolders(); return false; }
+}
+// ---- originals, thumbnails, sidecars ------------------------------------------------------------------------------
+async function folderFile(fs, quiet) {
+  const k = fkey(fs.root, fs.path); if (FOLD.files.has(k)) return FOLD.files.get(k);
+  const root = FOLD.roots.find(r => r.id === fs.root); if (!root || !root.handle) return null;
+  if (root.perm !== 'granted' && !(await ensurePerm(root, 'read', quiet))) return null;
+  try { let h = FOLD.handles.get(k); if (!h) { let d = root.handle; const parts = fs.path.split('/'), name = parts.pop(); for (const p of parts) d = await d.getDirectoryHandle(p); h = await d.getFileHandle(name); FOLD.handles.set(k, h); } return await h.getFile(); }
+  catch (e) { return null; }
+}
+async function libOriginal(img) {
+  if (img.lib.fsrc) { const f = await folderFile(img.lib.fsrc); if (!f) { const r = FOLD.roots.find(x => x.id === img.lib.fsrc.root); toast(r && r.mode === 'snapshot' ? 'This folder was linked as a snapshot: choose it again (Re-link) to open the original.' : 'The original is not reachable: reconnect the folder in the library.', 3600); } return f; }
+  return dbGet('blobs', img.lib.blob);
+}
+function folderPump() {
+  if (FOLD.pumping) return; FOLD.pumping = true;
+  const step = async () => {
+    const img = FOLD.q.shift(); if (!img) { FOLD.pumping = false; syncFolders(); return; }
+    try { await folderThumb(img); } catch (e) { console.warn('folder thumb', e); }
+    if (FOLD.q.length % 40 === 0) syncFolders();
+    setTimeout(step, 0);
+  };
+  step();
+}
+async function folderThumb(img) {
+  if (S.lib.indexOf(img) < 0 || img.lib.thumb0) return; const f = await folderFile(img.lib.fsrc, true); if (!f) return;
+  const isRaw = RAW_EXT.test(f.name); let b, dec = null;
+  try { if (isRaw) { dec = await decodeRaw(f, 360, { thumb: true }); b = dec.bmp; } else b = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch (e) { img.lib.bad = true; img.lib.pending = false; libTile(img); return; }
+  // a RAW's size is its developed size, not its preview's
+  const big = dec && dec.size; img.w = img.origW = big ? big[0] : b.width; img.h = img.origH = big ? big[1] : b.height; const c = smallCanvas(b, b.width, b.height, 360); if (b.close) b.close();
+  img.lib.thumb0 = await blobOf(c, 0.84); img.lib.pending = false; img.lib.stale = false;
+  if (dec && dec.exif) img.exif = dec.exif; else if (/\.jpe?g$/i.test(f.name)) { try { img.exif = readExif(await f.slice(0, 393216).arrayBuffer()); } catch (e) {} }
+  if (img.lib.sidecar) { await readSidecar(img); delete img.lib.sidecar; }
+  libSave(img); libTile(img);
+}
+async function readSidecar(img) {
+  try { const e = img.lib.sidecar, f = e.file || (e.h && await e.h.getFile()); if (!f) return; const j = JSON.parse(await f.text()); if (!j || typeof j !== 'object') return;
+    if (j.recipe && typeof j.recipe === 'object') { img.P = sanitizeRecipe(j.recipe); img.hist.push({ label: 'From sidecar', P: cloneP(img.P), t: Date.now() }); img.hi = img.hist.length - 1; img.lib.stale = true; libDirty(img); }
+    if (Number.isFinite(j.rating)) img.lib.rating = clamp(Math.round(j.rating), 0, 5); if (j.flag === 1 || j.flag === -1 || j.flag === 0) img.lib.flag = j.flag; if (typeof j.label === 'string' && LABELS.some(l => l[0] === j.label)) img.lib.label = j.label;
+    __last.sidecarRead = (__last.sidecarRead || 0) + 1; } catch (e) {}
+}
+function sidecarQueue(img) {
+  const fs = img.lib.fsrc, root = fs && FOLD.roots.find(r => r.id === fs.root); if (!root || !root.sidecars || root.mode !== 'live' || !root.handle) return;
+  clearTimeout(FOLD.sideT.get(img.dbid)); FOLD.sideT.set(img.dbid, setTimeout(() => writeSidecar(img, root), 900));
+}
+async function writeSidecar(img, root) {
+  try {
+    if (root.wperm !== 'granted') { const p = await root.handle.queryPermission({ mode: 'readwrite' }); root.wperm = p; if (p !== 'granted') return; }
+    let d = root.handle; const parts = img.lib.fsrc.path.split('/'), name = parts.pop(); for (const p of parts) d = await d.getDirectoryHandle(p);
+    const fh = await d.getFileHandle(name + SIDE_EXT, { create: true }), w = await fh.createWritable();
+    await w.write(JSON.stringify({ app: APP_NAME, v: 1, recipe: recipeDiff(curP(img)), rating: img.lib.rating, flag: img.lib.flag, label: img.lib.label, saved: new Date().toISOString() }, null, 1)); await w.close();
+    __last.sidecarWrote = (__last.sidecarWrote || 0) + 1;
+  } catch (e) { __last.sidecarError = e && (e.name || String(e)); }
+}
+function sidecarDialog(root) {
+  if (root.sidecars) { root.sidecars = false; saveRoot(root); syncFolders(); toast('Sidecar files off. Files already written stay in the folder.'); return; }
+  const b = el('div'); b.append(el('p', null, APP_NAME + ' can write a small text file next to each photo you edit in ' + root.name + ', named like photo.jpg' + SIDE_EXT + ', holding the recipe, the stars and the flag.'),
+    el('p', 'note', 'Your photos are never changed. Another computer that links this folder reads the edits back. The browser will ask to allow changes in this folder.'));
+  const ft = el('div', 'ft'), go = el('button', 'btn pri', 'Write sidecars'); go.type = 'button'; go.id = 'side-go'; ft.appendChild(go);
+  go.onclick = async () => { go.disabled = true; let ok = false; try { const p = await root.handle.requestPermission({ mode: 'readwrite' }); root.wperm = p; ok = p === 'granted'; } catch (e) {} closeDialog();
+    if (!ok) { toast('Not allowed: sidecar files stay off.'); return; } root.sidecars = true; saveRoot(root); syncFolders(); toast('Edits in ' + root.name + ' are now written next to the photos.'); for (const img of S.lib) if (img.lib.fsrc && img.lib.fsrc.root === root.id && Object.keys(recipeDiff(curP(img))).length) sidecarQueue(img); };
+  openDialog('Write sidecar files?', b, ft); go.focus();
+}
+function unlinkDialog(root) {
+  const n = S.lib.filter(i => i.lib.fsrc && i.lib.fsrc.root === root.id).length;
+  const b = el('div'); b.append(el('p', null, 'The ' + n.toLocaleString('en-US') + (n === 1 ? ' photo' : ' photos') + ' from ' + root.name + ' leave the library, with the edits made here' + (root.sidecars ? ' (sidecar files already written stay next to the photos)' : '') + '.'), el('p', 'note', 'The files in the folder are not touched.'));
+  const ft = el('div', 'ft'), go = el('button', 'btn pri danger', 'Unlink'); go.type = 'button'; go.id = 'unlink-go'; ft.appendChild(go);
+  go.onclick = async () => { go.disabled = true; await removeRoot(root); closeDialog(); };
+  openDialog('Unlink ' + root.name + '?', b, ft);
+}
+async function removeRoot(root) {
+  // one pass and one transaction, so unlinking thousands of photos is quick
+  const gone = new Set(S.lib.filter(i => i.lib.fsrc && i.lib.fsrc.root === root.id));
+  for (const img of gone) { clearTimeout(LIB.saveT.get(img.dbid)); clearTimeout(FOLD.sideT.get(img.dbid)); LIB.memRecs.delete(img.dbid); if (img.lib.url) URL.revokeObjectURL(img.lib.url); if (img.lib.url0) URL.revokeObjectURL(img.lib.url0); }
+  const keep = S.lib.filter(i => !gone.has(i)); S.lib.length = 0; for (const i of keep) S.lib.push(i); FOLD.q = FOLD.q.filter(i => !gone.has(i)); LIB.jobs = LIB.jobs.filter(i => !gone.has(i));
+  if (LIB.db) { try { await libTx('photos', 'readwrite', st => { for (const img of gone) st.delete(img.dbid); }); } catch (e) {} }
+  for (const img of [...S.imgs]) if (gone.has(img)) { if (S.cur === img) { const o = S.imgs.find(q => !gone.has(q)); libUnload(img); if (o) selectImage(o); } else libUnload(img); }
+  for (const k of [...FOLD.files.keys()]) if (k.startsWith(root.id + '/')) FOLD.files.delete(k);
+  for (const k of [...FOLD.handles.keys()]) if (k.startsWith(root.id + '/')) FOLD.handles.delete(k);
+  FOLD.roots.splice(FOLD.roots.indexOf(root), 1); dbDel('folders', root.id); dbDel('folders', root.id + ':h'); if (LV.folder && LV.folder.root === root.id) LV.folder = null;
+  renderStrip(); syncLibButton(); renderLibrary(); syncFolders();
+  toast('Unlinked ' + root.name + '. The files in the folder are untouched.');
+}
+// ---- boot: bring the folders back ---------------------------------------------------------------------------------
+async function loadFolders() {
+  let recs = [];
+  if (LIB.db) { try { recs = await libTx('folders', 'readonly', st => st.getAll()); } catch (e) { recs = []; } } else recs = [...LIB.memFolders.values()];
+  const hs = new Map(); for (const r of recs || []) if (r && /:h$/.test(r.id)) hs.set(r.id.slice(0, -2), r.handle);
+  for (const r of recs || []) { if (!r || /:h$/.test(r.id)) continue; const root = Object.assign({ handle: hs.get(r.id) || null, tree: null }, r); root.kept = !!root.handle;
+    if (root.mode === 'live' && root.handle) { try { root.perm = await root.handle.queryPermission({ mode: 'read' }); } catch (e) { root.perm = 'prompt'; } } else root.perm = 'none';
+    root.tree = folderTree(S.lib.filter(i => i.lib.fsrc && i.lib.fsrc.root === root.id).map(i => i.lib.fsrc.path)); FOLD.roots.push(root);
+    if (root.perm === 'granted') rescanRoot(root); }
+  syncFolders();
+}
+// ---- the sidebar ----------------------------------------------------------------------------------------------------
+function busyFolder(root, txt) { root.busy = txt; syncFolders(); }
+function buildFolderSide(L) {
+  const side = el('aside', 'lside'); side.id = 'lib-side'; side.setAttribute('aria-label', 'Folders'); LIB.side = side;
+  L.classList.add('has-side'); L.insertBefore(side, L.querySelector('.lgrid')); syncFolders();
+}
+function syncFolders() {
+  const s = LIB.side; if (!s) return; s.textContent = ''; const pro = appEl.dataset.mode === 'pro'; s.hidden = !pro && !FOLD.roots.length; LIB.el.classList.toggle('side-on', !s.hidden);
+  const lh = LIB.el.querySelector('.lhd'); if (lh && lh.offsetHeight) LIB.el.style.setProperty('--sidetop', lh.offsetHeight + 'px');
+  const hd = el('div', 'ls-h'); hd.append(el('b', null, 'Folders'));
+  const add = el('button', 'btn ln sm'); add.type = 'button'; add.id = 'folder-add'; add.append(icon('folder'), el('span', null, 'Add folder')); add.onclick = addFolder; hd.appendChild(add); s.appendChild(hd);
+  const all = el('button', 'ls-i' + (!LV.folder ? ' on' : '')); all.type = 'button'; all.append(el('span', null, 'All photos'), el('i', null, String(S.lib.length))); all.onclick = () => { LV.folder = null; renderLibrary(); syncFolders(); }; s.appendChild(all);
+  for (const r of FOLD.roots) {
+    const box = el('div', 'ls-root'); box.dataset.root = r.id;
+    const head = el('button', 'ls-i root' + (LV.folder && LV.folder.root === r.id && !LV.folder.path ? ' on' : '')); head.type = 'button'; head.append(icon('folder'), el('span', null, r.name), el('i', null, String(r.count || 0)));
+    head.onclick = () => { LV.folder = { root: r.id, path: '' }; renderLibrary(); syncFolders(); }; box.appendChild(head);
+    const st = el('div', 'ls-st');
+    st.textContent = (r.mode === 'live' ? (r.perm === 'granted' ? 'Live link' : 'Live link, needs your OK again') : 'Snapshot') + (r.rawN ? ' · ' + r.rawN + ' RAW' : '') + (r.twins ? ' (' + r.twins + ' JPEG twins hidden)' : '') + (r.skipped ? ' · ' + r.skipped + ' other files skipped' : '') + (r.missing ? ' · ' + r.missing + ' missing' : '') + (FOLD.q.length && FOLD.pumping ? ' · thumbnails ' + FOLD.q.length + ' to go' : '');
+    if (r.busy) st.textContent = r.busy; box.appendChild(st);
+    if (r.mode === 'snapshot') box.appendChild(el('p', 'ls-note', 'This browser view cannot keep a live link; choose the folder again to refresh.'));
+    if (r.mode === 'live' && r.kept === false) box.appendChild(el('p', 'ls-note', 'This browser could not keep the link: after a reload it will need choosing again.'));
+    const acts = el('div', 'ls-acts');
+    const btn = (label, fn, id) => { const b = el('button', 'chip', label); b.type = 'button'; if (id) b.id = id + '-' + r.id; b.onclick = fn; acts.appendChild(b); return b; };
+    if (r.mode === 'live' && r.perm !== 'granted') btn('Reconnect', () => rescanRoot(r), 'folder-reconnect');
+    else if (r.mode === 'live') btn('Rescan', () => rescanRoot(r), 'folder-rescan');
+    else btn('Re-link', () => pickFolderInput(r), 'folder-relink');
+    if (r.mode === 'live') { const sc = btn(r.sidecars ? 'Sidecars on' : 'Sidecars', () => sidecarDialog(r), 'folder-side'); sc.classList.toggle('on', !!r.sidecars); sc.title = 'Write edits next to the photos (photo.jpg' + SIDE_EXT + ')'; }
+    btn('Unlink', () => unlinkDialog(r), 'folder-unlink');
+    box.appendChild(acts);
+    // RAW files are ordinary photos now (developed by the RAW engine); nothing to explain here
+    // the tree, two levels open, with counts
+    const tree = el('div', 'ls-tree'); const walk = (node, depth) => { for (const k of [...node.kids.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+      const it = el('button', 'ls-i ls-sub' + (LV.folder && LV.folder.root === r.id && LV.folder.path === k.path ? ' on' : '')); it.type = 'button'; it.style.paddingLeft = (14 + depth * 12) + 'px'; it.append(el('span', null, k.name), el('i', null, String(k.n)));
+      it.onclick = () => { LV.folder = { root: r.id, path: k.path }; renderLibrary(); syncFolders(); }; tree.appendChild(it); if (depth < 6) walk(k, depth + 1); } };
+    if (r.tree) walk(r.tree, 0); box.appendChild(tree); s.appendChild(box);
+  }
+  const sup = folderSupport(); const ft = el('p', 'ls-sup'); ft.id = 'folder-support';
+  ft.textContent = 'Folder access here: ' + (sup.live ? (sup.framed ? 'live link if this frame allows it, otherwise choose-again' : 'live link') : sup.fallback ? 'choose again to refresh (no live link in this view)' : 'not available') + '.';
+  s.appendChild(ft);
+}
+const inFolder = img => { const f = LV.folder; if (!f) return true; const s = img.lib.fsrc; return !!s && s.root === f.root && (!f.path || s.path === f.path || s.path.startsWith(f.path + '/')); };
+// registered after 86-keys has defined the command list
+setTimeout(() => CMD_EXTRA.push(() => libVisible() ? [{ g: 'Library', name: 'Add folder…', keys: '', run: addFolder }, { g: 'Library', name: 'Test folder access', keys: '', run: () => { const r = folderSupport(); toast('Folder access: ' + r.path + '. Live picker ' + (r.live ? 'present' : 'absent') + (r.framed ? ', in a frame' : '') + '.', 4200); } }] : []), 0);
+// ============================================================================
+// Actions: Auto, copy/paste, share link, export, dialogs, Claude as retoucher
